@@ -98,12 +98,12 @@ export function normalizeFamilyCode(raw: string): string {
 const FAMILY_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 export function generateFamilyCode(): string {
-  let suffix = "";
+  let code = "";
   for (let i = 0; i < 8; i += 1) {
     const idx = Math.floor(Math.random() * FAMILY_CODE_ALPHABET.length);
-    suffix += FAMILY_CODE_ALPHABET[idx];
+    code += FAMILY_CODE_ALPHABET[idx];
   }
-  return `BABY-${suffix}`;
+  return code;
 }
 
 export function isValidFamilyPin(pin: string): boolean {

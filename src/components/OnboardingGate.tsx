@@ -199,12 +199,17 @@ export function OnboardingGate({
                 <input
                   type="text"
                   value={code}
-                  onChange={(e) => setCode(e.target.value.toUpperCase())}
+                  onChange={(e) =>
+                    setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))
+                  }
                   placeholder={t(locale, "onboard.codePlaceholder")}
                   required
                   className="w-full pl-10 pr-4 py-3 rounded-2xl border border-border bg-bg text-ink text-base font-semibold tracking-wider tabular-nums outline-none"
                 />
               </div>
+              <p className="text-[11px] leading-relaxed text-ink-muted">
+                {t(locale, "onboard.codeHint")}
+              </p>
             </div>
 
             {cloudConfigured && !isDemoCode(code) && (
