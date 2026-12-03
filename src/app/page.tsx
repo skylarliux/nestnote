@@ -11,6 +11,7 @@ import {
   Languages,
   Moon,
   RefreshCw,
+  Sparkles,
   Sun,
   Users,
 } from "lucide-react";
@@ -566,6 +567,23 @@ export default function HomePage() {
           </button>
         </div>
       </header>
+
+      {/* Demo Mode Quick Exit Banner (hidden in real family workspaces & print) */}
+      {isDemoCode(workspace.familyCode) && (
+        <div className="no-print px-4 py-2 border-b border-border bg-feed-soft flex items-center justify-between gap-2 text-xs">
+          <span className="flex items-center gap-1.5 text-ink-muted truncate">
+            <Sparkles className="w-3.5 h-3.5 text-feed shrink-0" />
+            <span className="truncate">{t(locale, "demo.bannerText")}</span>
+          </span>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="font-semibold text-feed shrink-0 hover:underline underline-offset-2"
+          >
+            {t(locale, "demo.exitToHome")}
+          </button>
+        </div>
+      )}
 
       {/* Main View */}
       <main className="flex-1 px-4 pt-4 pb-24">

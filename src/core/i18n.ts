@@ -296,6 +296,10 @@ const zh = {
   "sync.error.weak_pin": "同步口令需至少 6 位，且同时包含字母和数字。",
   "sync.error.network": "网络连接不稳定，记录已安全保存在本机，联网后将自动重试。",
   "sync.error.unauthorized": "云端同步权限受限，请检查 Supabase 配置。",
+
+  // Demo Mode Banner
+  "demo.bannerText": "当前为体验演示数据",
+  "demo.exitToHome": "返回首页创建家庭 →",
 } as const;
 
 export type TranslationKey = keyof typeof zh;
@@ -581,6 +585,10 @@ const en: Record<TranslationKey, string> = {
   "sync.error.weak_pin": "PIN must be at least 6 characters and include both letters and numbers.",
   "sync.error.network": "Network unavailable. Logs are safely saved locally and will sync automatically when online.",
   "sync.error.unauthorized": "Cloud sync authorization failed. Please check Supabase configuration.",
+
+  // Demo Mode Banner
+  "demo.bannerText": "Demo mode · sample data",
+  "demo.exitToHome": "Back to Home →",
 };
 
 const dictionaries: Record<Locale, Record<TranslationKey, string>> = { zh, en };
