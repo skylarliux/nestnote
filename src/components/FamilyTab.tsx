@@ -38,6 +38,7 @@ import {
   encodeSyncSnapshotAsync,
   exportWorkspaceToJson,
   isDemoCode,
+  isValidFamilyPin,
   mergeWorkspacesById,
   parseWorkspaceBackupJson,
   previewMergeWorkspace,
@@ -116,6 +117,7 @@ export function FamilyTab({
   const [adoptProfile, setAdoptProfile] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [pinDraft, setPinDraft] = useState("");
+  const [pinValidationError, setPinValidationError] = useState<string | null>(null);
   const [editingPin, setEditingPin] = useState(false);
   const [connectingCloud, setConnectingCloud] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -411,6 +413,11 @@ export function FamilyTab({
     e.preventDefault();
     const trimmed = pinDraft.trim();
     if (!trimmed) return;
+    if (!isValidFamilyPin(trimmed)) {
+      setPinValidationError(t(locale, "sync.error.weak_pin"));
+      return;
+    }
+    setPinValidationError(null);
     setConnectingCloud(true);
     if (isChangingConnectedPin) {
       if (!onChangeCloudPin) {
@@ -516,9 +523,10 @@ export function FamilyTab({
               : t(locale, "sync.cardDescLocal")}
           </p>
 
-          {syncError && (
+          {(pinValidationError || syncError) && (
             <div className="rounded-xl p-2.5 border border-caution bg-caution-soft text-[11px] text-caution leading-relaxed">
-              {t(locale, `sync.error.${syncError}`)}
+              {pinValidationError ??
+                (syncError ? t(locale, `sync.error.${syncError}`) : null)}
             </div>
           )}
 
@@ -528,11 +536,13 @@ export function FamilyTab({
                 <Lock className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
                 <input
                   type="password"
-                  inputMode="numeric"
                   autoComplete="off"
-                  maxLength={12}
+                  maxLength={24}
                   value={pinDraft}
-                  onChange={(e) => setPinDraft(e.target.value)}
+                  onChange={(e) => {
+                    setPinDraft(e.target.value);
+                    if (pinValidationError) setPinValidationError(null);
+                  }}
                   placeholder={t(
                     locale,
                     isChangingConnectedPin
@@ -559,6 +569,7 @@ export function FamilyTab({
                   onClick={() => {
                     setEditingPin(false);
                     setPinDraft("");
+                    setPinValidationError(null);
                   }}
                   className="p-2 rounded-xl text-ink-muted"
                   aria-label={t(locale, "log.cancel")}

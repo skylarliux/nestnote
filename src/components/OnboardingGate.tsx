@@ -17,6 +17,7 @@ import {
   DEMO_CODES,
   generateFamilyCode,
   isDemoCode,
+  isValidFamilyPin,
   normalizeFamilyCode,
 } from "@/core/storage";
 import { isSupabaseConfigured } from "@/core/supabaseSync";
@@ -52,6 +53,7 @@ export function OnboardingGate({
   const [role, setRole] = useState<CaregiverRole>("mom");
   const [name, setName] = useState(locale === "zh" ? "妈妈" : "Mom");
   const [familyPin, setFamilyPin] = useState("");
+  const [pinError, setPinError] = useState<string | null>(null);
   const cloudConfigured = isSupabaseConfigured();
 
   const handleGenerate = () => {
@@ -71,6 +73,11 @@ export function OnboardingGate({
     const cleaned = normalizeFamilyCode(code);
     if (!cleaned) return;
     const trimmedPin = familyPin.trim();
+    if (cloudConfigured && !isDemoCode(cleaned) && trimmedPin && !isValidFamilyPin(trimmedPin)) {
+      setPinError(t(locale, "sync.error.weak_pin"));
+      return;
+    }
+    setPinError(null);
     onEnter({
       familyCode: cleaned,
       caregiverRole: role,
@@ -209,15 +216,22 @@ export function OnboardingGate({
                   <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted" />
                   <input
                     type="password"
-                    inputMode="numeric"
                     autoComplete="off"
-                    maxLength={12}
+                    maxLength={24}
                     value={familyPin}
-                    onChange={(e) => setFamilyPin(e.target.value)}
+                    onChange={(e) => {
+                      setFamilyPin(e.target.value);
+                      if (pinError) setPinError(null);
+                    }}
                     placeholder={t(locale, "onboard.pinPlaceholder")}
                     className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-border bg-bg text-ink text-sm tracking-widest tabular-nums outline-none"
                   />
                 </div>
+                {pinError && (
+                  <p className="text-[11px] leading-relaxed text-caution">
+                    {pinError}
+                  </p>
+                )}
                 <p className="text-[11px] leading-relaxed text-ink-muted">
                   {t(locale, "onboard.pinHint")}
                 </p>

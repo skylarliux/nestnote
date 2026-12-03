@@ -95,9 +95,20 @@ export function normalizeFamilyCode(raw: string): string {
   return raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, "");
 }
 
+const FAMILY_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
 export function generateFamilyCode(): string {
-  const num = Math.floor(1000 + Math.random() * 9000);
-  return `BABY-${num}`;
+  let suffix = "";
+  for (let i = 0; i < 8; i += 1) {
+    const idx = Math.floor(Math.random() * FAMILY_CODE_ALPHABET.length);
+    suffix += FAMILY_CODE_ALPHABET[idx];
+  }
+  return `BABY-${suffix}`;
+}
+
+export function isValidFamilyPin(pin: string): boolean {
+  const trimmed = pin.trim();
+  return trimmed.length >= 6 && /[A-Za-z]/.test(trimmed) && /[0-9]/.test(trimmed);
 }
 
 export class LocalStorageAdapter implements StorageAdapter {
