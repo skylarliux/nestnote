@@ -1,0 +1,265 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import { Baby, Droplets, Moon, Pencil, Trash2 } from "lucide-react";
+import { ActivityEditModal } from "@/components/ActivityEditModal";
+import { describeActivity, getLatestActivities } from "@/core/activity";
+import { t } from "@/core/i18n";
+import { formatClock, toLocalDateString } from "@/core/time";
+import type { ActivityEvent, ActivityType, Locale } from "@/core/types";
+
+interface TimelineTabProps {
+  locale: Locale;
+  activities: ActivityEvent[];
+  onUpdate: (event: ActivityEvent) => void;
+  onDelete: (id: string) => void;
+  onToast: (msg: string) => void;
+}
+
+function formatAgo(locale: Locale, iso?: string): string {
+  if (!iso) return "—";
+  const mins = Math.max(
+    0,
+    Math.round((Date.now() - new Date(iso).getTime()) / 60_000)
+  );
+  if (mins < 60) return t(locale, "time.agoMin", { m: mins });
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (m === 0) return t(locale, "time.agoHour", { h });
+  return t(locale, "time.agoHourMin", { h, m });
+}
+
+export function TimelineTab({
+  locale,
+  activities,
+  onUpdate,
+  onDelete,
+  onToast,
+}: TimelineTabProps) {
+  const [filter, setFilter] = useState<"all" | ActivityType>("all");
+  const [editing, setEditing] = useState<ActivityEvent | null>(null);
+
+  const sorted = useMemo(
+    () =>
+      [...activities].sort(
+        (a, b) => new Date(b.startAt).getTime() - new Date(a.startAt).getTime()
+      ),
+    [activities]
+  );
+
+  const { feed: lastFeed, diaper: lastDiaper, sleep: lastSleep } = useMemo(
+    () => getLatestActivities(sorted),
+    [sorted]
+  );
+
+  const filtered =
+    filter === "all" ? sorted : sorted.filter((a) => a.type === filter);
+
+  // Group by date
+  const grouped = useMemo(() => {
+    const map = new Map<string, ActivityEvent[]>();
+    for (const act of filtered) {
+      const key = toLocalDateString(act.startAt);
+      const arr = map.get(key) ?? [];
+      arr.push(act);
+      map.set(key, arr);
+    }
+    return Array.from(map.entries());
+  }, [filtered]);
+
+  const formatTimeSpan = (act: ActivityEvent): string => {
+    const start = formatClock(act.startAt);
+    if (act.type === "sleep" && act.endAt && act.endAt !== act.startAt) {
+      const end = formatClock(act.endAt);
+      if (end !== start) {
+        return `${start}–${end}`;
+      }
+    }
+    return start;
+  };
+
+  return (
+    <div className="space-y-4 pb-6">
+      {/* Elapsed Since Last Activity Strip */}
+      <div className="grid grid-cols-3 gap-2">
+        <div className="rounded-2xl p-3 border border-border bg-surface">
+          <div className="text-[11px] text-ink-muted">
+            {t(locale, "time.lastFeed")}
+          </div>
+          <div className="text-sm font-bold mt-1 tabular-nums text-feed">
+            {formatAgo(locale, lastFeed?.startAt)}
+          </div>
+        </div>
+        <div className="rounded-2xl p-3 border border-border bg-surface">
+          <div className="text-[11px] text-ink-muted">
+            {t(locale, "time.lastDiaper")}
+          </div>
+          <div className="text-sm font-bold mt-1 tabular-nums text-diaper">
+            {formatAgo(locale, lastDiaper?.startAt)}
+          </div>
+        </div>
+        <div className="rounded-2xl p-3 border border-border bg-surface">
+          <div className="text-[11px] text-ink-muted">
+            {t(locale, "time.lastSleep")}
+          </div>
+          <div className="text-sm font-bold mt-1 tabular-nums text-sleep">
+            {formatAgo(locale, lastSleep?.endAt ?? lastSleep?.startAt)}
+          </div>
+        </div>
+      </div>
+
+      {/* Filter Pills + Hint */}
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-1.5">
+          {(["all", "feeding", "diaper", "sleep"] as const).map((f) => {
+            const active = filter === f;
+            return (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setFilter(f)}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
+                  active
+                    ? "bg-ink border-ink text-bg"
+                    : "bg-surface border-border text-ink-muted"
+                }`}
+              >
+                {f === "all"
+                  ? t(locale, "time.filterAll")
+                  : t(locale, `log.${f}`)}
+              </button>
+            );
+          })}
+        </div>
+        {grouped.length > 0 && (
+          <div className="text-[11px] px-1 text-ink-muted">
+            {t(locale, "time.tapToEdit")}
+          </div>
+        )}
+      </div>
+
+      {/* Grouped Activity List */}
+      {grouped.length === 0 ? (
+        <div className="rounded-2xl p-8 text-center text-sm border border-border bg-surface text-ink-muted">
+          {t(locale, "time.empty")}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {grouped.map(([day, items]) => (
+            <div key={day} className="space-y-2">
+              <div className="text-xs font-semibold px-1 tabular-nums text-ink-muted">
+                {day}
+              </div>
+              <div className="rounded-2xl border border-border bg-surface divide-y divide-border overflow-hidden">
+                {items.map((act) => {
+                  const iconStyle =
+                    act.type === "feeding"
+                      ? "bg-feed-soft text-feed"
+                      : act.type === "diaper"
+                      ? "bg-diaper-soft text-diaper"
+                      : "bg-sleep-soft text-sleep";
+                  const Icon =
+                    act.type === "feeding"
+                      ? Baby
+                      : act.type === "diaper"
+                      ? Droplets
+                      : Moon;
+
+                  return (
+                    <div
+                      key={act.id}
+                      onClick={() => setEditing(act)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setEditing(act);
+                        }
+                      }}
+                      className="p-3.5 flex items-start gap-3 cursor-pointer transition-colors hover:opacity-95"
+                    >
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${iconStyle}`}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-sm font-semibold truncate flex items-center gap-1.5">
+                            <span className="truncate">
+                              {describeActivity(act, locale)}
+                            </span>
+                            {act.type === "sleep" && act.sleep?.wakeReason && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-md font-medium shrink-0 bg-sleep-soft text-sleep">
+                                {t(locale, `log.wake.${act.sleep.wakeReason}`)}
+                              </span>
+                            )}
+                            {act.editHistory && act.editHistory.length > 0 && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-md font-medium shrink-0 bg-surface-muted text-ink-muted">
+                                {t(locale, "audit.editedTag")}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-xs font-medium tabular-nums shrink-0 text-ink-muted">
+                            {formatTimeSpan(act)}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center justify-between gap-2 text-xs text-ink-muted">
+                          <span className="truncate">
+                            {act.caregiverName} (
+                            {t(locale, `role.${act.caregiverRole}`)})
+                            {act.note ? ` · ${act.note}` : ""}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0 -mr-2">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditing(act);
+                              }}
+                              aria-label={t(locale, "time.edit")}
+                              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-surface-muted text-ink-muted transition-colors"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onDelete(act.id);
+                              }}
+                              aria-label={t(locale, "time.delete")}
+                              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-caution-soft text-ink-muted hover:text-caution transition-colors"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {editing && (
+        <ActivityEditModal
+          locale={locale}
+          activity={editing}
+          onSave={(updated) => {
+            onUpdate(updated);
+            setEditing(null);
+            onToast(t(locale, "log.updatedToast"));
+          }}
+          onDelete={onDelete}
+          onClose={() => setEditing(null)}
+          onError={onToast}
+        />
+      )}
+    </div>
+  );
+}

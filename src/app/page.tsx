@@ -1,0 +1,689 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  Activity,
+  AlertCircle,
+  Clock,
+  Cloud,
+  CloudOff,
+  HeartPulse,
+  Languages,
+  Moon,
+  RefreshCw,
+  Sun,
+  Users,
+} from "lucide-react";
+import { FamilyTab } from "@/components/FamilyTab";
+import { HealthTab } from "@/components/HealthTab";
+import { NowTab } from "@/components/NowTab";
+import { OnboardingGate } from "@/components/OnboardingGate";
+import { TimelineTab } from "@/components/TimelineTab";
+import { getActiveActivities } from "@/core/activity";
+import { buildActivityEditSummary } from "@/core/audit";
+import { t } from "@/core/i18n";
+import {
+  computeHealthSummary,
+  createDefaultHealthRange,
+  predictNextDiaper,
+  predictNextFeeding,
+  predictNextNap,
+} from "@/core/predictions";
+import {
+  isDemoCode,
+  loadLocale,
+  loadNightMode,
+  loadSession,
+  normalizeFamilyCode,
+  saveFeedModePreference,
+  saveLocale,
+  saveNightMode,
+  saveSession,
+  STORAGE_KEYS,
+} from "@/core/storage";
+import { cloudStorage, isSupabaseConfigured } from "@/core/supabaseSync";
+import type {
+  ActivityEvent,
+  ActiveTimer,
+  BabyProfile,
+  CaregiverSession,
+  FamilyWorkspace,
+  HealthDateRange,
+  Locale,
+  SyncErrorCode,
+  SyncStatus,
+} from "@/core/types";
+
+type TabId = "now" | "timeline" | "health" | "family";
+
+export default function HomePage() {
+  const [hydrated, setHydrated] = useState(false);
+  const [locale, setLocale] = useState<Locale>("zh");
+  const [nightMode, setNightMode] = useState(false);
+  const [session, setSession] = useState<CaregiverSession | null>(null);
+  const [workspace, setWorkspace] = useState<FamilyWorkspace | null>(null);
+  const [urlCode, setUrlCode] = useState<string | undefined>(undefined);
+  const [activeTab, setActiveTab] = useState<TabId>("now");
+  const [healthRange, setHealthRange] = useState<HealthDateRange>(() =>
+    createDefaultHealthRange()
+  );
+  const [toast, setToast] = useState<{
+    msg: string;
+    onUndo?: () => void;
+  } | null>(null);
+  const [tick, setTick] = useState(0);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("local");
+  const [syncError, setSyncError] = useState<SyncErrorCode>(null);
+  const [pendingCount, setPendingCount] = useState(0);
+
+  // Hydrate client state
+  useEffect(() => {
+    const savedLocale = loadLocale();
+    const savedNight = loadNightMode();
+    setLocale(savedLocale);
+    setNightMode(savedNight);
+
+    const params = new URLSearchParams(window.location.search);
+    const codeParam = params.get("code");
+    if (codeParam) {
+      setUrlCode(normalizeFamilyCode(codeParam));
+    }
+
+    const savedSession = loadSession();
+    if (savedSession) {
+      setSession(savedSession);
+      setWorkspace(cloudStorage.loadWorkspace(savedSession.familyCode));
+      setPendingCount(cloudStorage.getPendingCount?.(savedSession.familyCode) ?? 0);
+    }
+    setSyncStatus(cloudStorage.getSyncStatus());
+    setHydrated(true);
+  }, []);
+
+  // Subscribe to cloud sync status & remote workspace updates (never blocks UI)
+  useEffect(() => {
+    if (!hydrated) return;
+    const familyCode = session?.familyCode;
+    const unsubStatus = cloudStorage.subscribeSyncStatus?.((nextStatus) => {
+      setSyncStatus(nextStatus);
+      setSyncError(cloudStorage.getLastSyncError?.() ?? null);
+      setPendingCount(
+        familyCode ? cloudStorage.getPendingCount?.(familyCode) ?? 0 : 0
+      );
+    });
+    const unsubWorkspace = familyCode
+      ? cloudStorage.subscribeWorkspace?.(familyCode, (remoteWs) => {
+          setWorkspace(remoteWs);
+          setPendingCount(cloudStorage.getPendingCount?.(familyCode) ?? 0);
+        })
+      : undefined;
+
+    if (
+      session &&
+      isSupabaseConfigured() &&
+      !isDemoCode(session.familyCode) &&
+      session.familyPin
+    ) {
+      void cloudStorage.connectFamilyCloud?.(session);
+    } else {
+      cloudStorage.disconnectFamilyCloud?.();
+      setSyncStatus(cloudStorage.getSyncStatus());
+      setSyncError(null);
+    }
+
+    return () => {
+      unsubStatus?.();
+      unsubWorkspace?.();
+    };
+  }, [hydrated, session?.familyCode, session?.familyPin]);
+
+  // Apply night mode class on <html>
+  useEffect(() => {
+    if (!hydrated) return;
+    document.documentElement.classList.toggle("night-mode", nightMode);
+    saveNightMode(nightMode);
+  }, [nightMode, hydrated]);
+
+  // Refresh countdowns every 30s
+  useEffect(() => {
+    const id = setInterval(() => setTick((v) => v + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Multi-tab localStorage sync guard to prevent stale tab overwrites
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (!e.key) return;
+      if (e.key === STORAGE_KEYS.locale) {
+        setLocale(loadLocale());
+      } else if (e.key === STORAGE_KEYS.night) {
+        setNightMode(loadNightMode());
+      } else if (e.key === STORAGE_KEYS.session) {
+        const nextSession = loadSession();
+        setSession(nextSession);
+        setWorkspace(
+          nextSession ? cloudStorage.loadWorkspace(nextSession.familyCode) : null
+        );
+      } else if (
+        session &&
+        e.key ===
+          STORAGE_KEYS.workspacePrefix + normalizeFamilyCode(session.familyCode)
+      ) {
+        setWorkspace(cloudStorage.loadWorkspace(session.familyCode));
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [session]);
+
+  const showToast = (msg: string, onUndo?: () => void) => {
+    setToast({ msg, onUndo });
+    const duration = onUndo ? 5000 : 2400;
+    setTimeout(() => {
+      setToast((curr) => (curr?.msg === msg ? null : curr));
+    }, duration);
+  };
+
+  const toggleLocale = () => {
+    const next: Locale = locale === "zh" ? "en" : "zh";
+    setLocale(next);
+    saveLocale(next);
+  };
+
+  const handleEnter = (nextSession: CaregiverSession) => {
+    saveSession(nextSession);
+    setSession(nextSession);
+    setWorkspace(cloudStorage.loadWorkspace(nextSession.familyCode));
+    setPendingCount(cloudStorage.getPendingCount?.(nextSession.familyCode) ?? 0);
+  };
+
+  const updateWorkspace = (updater: (prev: FamilyWorkspace) => FamilyWorkspace) => {
+    setWorkspace((prev) => {
+      if (!prev) return prev;
+      const next = updater(prev);
+      cloudStorage.saveWorkspace(next);
+      setPendingCount(cloudStorage.getPendingCount?.(next.familyCode) ?? 0);
+      return next;
+    });
+  };
+
+  const handleAddActivity = (event: ActivityEvent) => {
+    const stamped: ActivityEvent = {
+      ...event,
+      updatedAt: event.updatedAt ?? new Date().toISOString(),
+    };
+    updateWorkspace((prev) => ({
+      ...prev,
+      activities: [stamped, ...prev.activities].sort(
+        (a, b) => new Date(b.startAt).getTime() - new Date(a.startAt).getTime()
+      ),
+    }));
+  };
+
+  const handleUpdateActivity = (updated: ActivityEvent) => {
+    if (!session) return;
+    const nowIso = new Date().toISOString();
+    updateWorkspace((prev) => ({
+      ...prev,
+      activities: prev.activities
+        .map((a) => {
+          if (a.id !== updated.id) return a;
+          const summary = buildActivityEditSummary(a, updated, locale);
+          const entry = {
+            editedAt: nowIso,
+            editorName: session.caregiverName,
+            editorRole: session.caregiverRole,
+            summary,
+          };
+          return {
+            ...updated,
+            updatedAt: nowIso,
+            deletedAt: undefined,
+            editHistory: [entry, ...(a.editHistory ?? [])],
+          };
+        })
+        .sort(
+          (a, b) =>
+            new Date(b.startAt).getTime() - new Date(a.startAt).getTime()
+        ),
+    }));
+  };
+
+  const handleDeleteActivity = (id: string) => {
+    const target = workspace?.activities.find(
+      (a) => a.id === id && !a.deletedAt
+    );
+    if (!target) return;
+    const deletedIso = new Date().toISOString();
+    updateWorkspace((prev) => ({
+      ...prev,
+      activities: prev.activities.map((a) =>
+        a.id === id ? { ...a, deletedAt: deletedIso, updatedAt: deletedIso } : a
+      ),
+    }));
+    showToast(t(locale, "common.deletedWithUndo"), () => {
+      const restoredIso = new Date().toISOString();
+      updateWorkspace((prev) => ({
+        ...prev,
+        activities: prev.activities.map((a) =>
+          a.id === id
+            ? { ...a, deletedAt: undefined, updatedAt: restoredIso }
+            : a
+        ),
+      }));
+      setToast(null);
+      showToast(t(locale, "common.restored"));
+    });
+  };
+
+  const handleSetTimer = (timer: ActiveTimer | null) => {
+    const nowIso = new Date().toISOString();
+    updateWorkspace((prev) => ({
+      ...prev,
+      activeTimer: timer,
+      timerUpdatedAt: nowIso,
+    }));
+  };
+
+  const handleUpdateBaby = (baby: BabyProfile) => {
+    if (
+      baby.feedingPreference === "formula" ||
+      baby.feedingPreference === "bottle"
+    ) {
+      saveFeedModePreference("bottle");
+    } else if (baby.feedingPreference === "breast") {
+      saveFeedModePreference("breast");
+    }
+    const nowIso = new Date().toISOString();
+    updateWorkspace((prev) => ({ ...prev, baby, babyUpdatedAt: nowIso }));
+  };
+
+  const handleSaveHandoverNote = (text: string) => {
+    if (!session) return;
+    const nowIso = new Date().toISOString();
+    updateWorkspace((prev) => ({
+      ...prev,
+      handoverNote: text
+        ? {
+            text,
+            updatedAt: nowIso,
+            authorName: session.caregiverName,
+            authorRole: session.caregiverRole,
+          }
+        : undefined,
+      handoverUpdatedAt: nowIso,
+    }));
+    showToast(t(locale, "log.savedToast"));
+  };
+
+  const handleImportWorkspace = (imported: FamilyWorkspace) => {
+    if (!session) return;
+    const merged: FamilyWorkspace = {
+      ...imported,
+      familyCode: session.familyCode,
+    };
+    cloudStorage.saveWorkspace(merged);
+    setWorkspace(merged);
+    setPendingCount(cloudStorage.getPendingCount?.(merged.familyCode) ?? 0);
+  };
+
+  const handleResetDemo = () => {
+    if (!session) return;
+    const fresh = cloudStorage.resetDemoWorkspace(session.familyCode);
+    setWorkspace(fresh);
+    showToast(t(locale, "log.savedToast"));
+  };
+
+  const handleLogout = () => {
+    cloudStorage.disconnectFamilyCloud?.();
+    saveSession(null);
+    setSession(null);
+    setWorkspace(null);
+    setPendingCount(0);
+    setSyncError(null);
+  };
+
+  const handleConnectCloud = async (
+    pin: string
+  ): Promise<{ ok: boolean; error?: SyncErrorCode }> => {
+    if (!session) return { ok: false, error: "unauthorized" };
+    const nextSession: CaregiverSession = {
+      ...session,
+      familyPin: pin.trim(),
+    };
+    const res = (await cloudStorage.connectFamilyCloud?.(nextSession)) ?? {
+      ok: true,
+    };
+    if (res.ok) {
+      saveSession(nextSession);
+      setSession(nextSession);
+    }
+    setSyncStatus(cloudStorage.getSyncStatus());
+    setSyncError(cloudStorage.getLastSyncError?.() ?? null);
+    setPendingCount(cloudStorage.getPendingCount?.(session.familyCode) ?? 0);
+    return res;
+  };
+
+  const handleChangeCloudPin = async (
+    newPin: string
+  ): Promise<{ ok: boolean; error?: SyncErrorCode }> => {
+    if (!session) return { ok: false, error: "unauthorized" };
+    const trimmed = newPin.trim();
+    const res = (await cloudStorage.changeFamilyPin?.(session, trimmed)) ?? {
+      ok: false,
+      error: "unauthorized" as SyncErrorCode,
+    };
+    if (res.ok) {
+      const nextSession: CaregiverSession = {
+        ...session,
+        familyPin: trimmed,
+      };
+      saveSession(nextSession);
+      setSession(nextSession);
+    }
+    setSyncStatus(cloudStorage.getSyncStatus());
+    setSyncError(cloudStorage.getLastSyncError?.() ?? null);
+    setPendingCount(cloudStorage.getPendingCount?.(session.familyCode) ?? 0);
+    return res;
+  };
+
+  const handleDisconnectCloud = () => {
+    if (!session) return;
+    cloudStorage.disconnectFamilyCloud?.();
+    const nextSession: CaregiverSession = {
+      familyCode: session.familyCode,
+      caregiverName: session.caregiverName,
+      caregiverRole: session.caregiverRole,
+    };
+    saveSession(nextSession);
+    setSession(nextSession);
+    setSyncStatus(cloudStorage.getSyncStatus());
+    setSyncError(null);
+    setPendingCount(0);
+    showToast(t(locale, "sync.disconnectedToast"));
+  };
+
+  const handleSyncNow = async () => {
+    if (!session) return;
+    const next = await cloudStorage.syncNow?.(session.familyCode);
+    setPendingCount(cloudStorage.getPendingCount?.(session.familyCode) ?? 0);
+    if (next === "synced") {
+      showToast(t(locale, "sync.syncedToast"));
+    }
+  };
+
+  const now = useMemo(() => new Date(), [tick, workspace]);
+
+  const activeActivities = useMemo(
+    () => (workspace ? getActiveActivities(workspace.activities) : []),
+    [workspace]
+  );
+
+  const nextFeed = useMemo(
+    () =>
+      workspace
+        ? predictNextFeeding(workspace.baby, activeActivities, now)
+        : null,
+    [workspace, activeActivities, now]
+  );
+
+  const nextDiaper = useMemo(
+    () =>
+      workspace
+        ? predictNextDiaper(workspace.baby, activeActivities, now)
+        : null,
+    [workspace, activeActivities, now]
+  );
+
+  const nextNap = useMemo(
+    () =>
+      workspace
+        ? predictNextNap(
+            workspace.baby,
+            activeActivities,
+            workspace.activeTimer,
+            now
+          )
+        : null,
+    [workspace, activeActivities, now]
+  );
+
+  const healthSummary = useMemo(
+    () =>
+      workspace
+        ? computeHealthSummary(
+            workspace.baby,
+            activeActivities,
+            now,
+            healthRange
+          )
+        : null,
+    [workspace, activeActivities, now, healthRange]
+  );
+
+  if (!hydrated) {
+    return <div className="min-h-screen bg-bg" />;
+  }
+
+  if (!session || !workspace || !healthSummary) {
+    return (
+      <OnboardingGate
+        locale={locale}
+        nightMode={nightMode}
+        initialCode={urlCode}
+        onToggleLocale={toggleLocale}
+        onToggleNight={() => setNightMode((n) => !n)}
+        onEnter={handleEnter}
+      />
+    );
+  }
+
+  const ageLabel =
+    healthSummary.ageMonths > 0
+      ? t(locale, "age.monthsDays", {
+          m: healthSummary.ageMonths,
+          d: healthSummary.ageDays % 30,
+        })
+      : t(locale, "age.days", { d: healthSummary.ageDays });
+
+  return (
+    <div className="min-h-screen max-w-md mx-auto flex flex-col relative">
+      {/* Sticky Header */}
+      <header
+        className="no-print sticky top-0 z-20 px-4 py-3 border-b border-border flex items-center justify-between backdrop-blur-md"
+        style={{
+          backgroundColor: "color-mix(in srgb, var(--bg) 90%, transparent)",
+        }}
+      >
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="font-bold text-base truncate">
+              {workspace.baby.name}
+            </span>
+            <span className="text-[11px] font-medium px-2 py-0.5 rounded-lg tabular-nums shrink-0 bg-surface-muted text-ink-muted">
+              {ageLabel}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab("family")}
+            title={t(locale, "header.switchCaregiver")}
+            className="text-[11px] mt-0.5 truncate text-left underline decoration-dotted underline-offset-2 text-ink-muted hover:text-feed transition-colors"
+          >
+            {session.caregiverName} ({t(locale, `role.${session.caregiverRole}`)}) ·{" "}
+            <span className="tabular-nums">{workspace.familyCode}</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {isSupabaseConfigured() &&
+            !isDemoCode(workspace.familyCode) &&
+            (Boolean(session.familyPin) || syncStatus === "offline") && (
+              <button
+                type="button"
+                onClick={() =>
+                  activeTab === "family" && session.familyPin
+                    ? void handleSyncNow()
+                    : setActiveTab("family")
+                }
+                title={t(locale, `sync.status.${syncStatus}`)}
+                className={`px-2 py-2 rounded-xl border text-[11px] font-medium flex items-center gap-1 transition-colors ${
+                  syncStatus === "error"
+                    ? "border-caution bg-caution-soft text-caution"
+                    : syncStatus === "synced"
+                    ? "border-border bg-surface text-feed"
+                    : "border-border bg-surface text-ink-muted"
+                }`}
+              >
+                {syncStatus === "syncing" ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : syncStatus === "offline" ? (
+                  <CloudOff className="w-3.5 h-3.5" />
+                ) : syncStatus === "error" ? (
+                  <AlertCircle className="w-3.5 h-3.5" />
+                ) : (
+                  <Cloud className="w-3.5 h-3.5" />
+                )}
+                {pendingCount > 0 && (
+                  <span className="tabular-nums">{pendingCount}</span>
+                )}
+              </button>
+            )}
+          <button
+            type="button"
+            onClick={() => setNightMode((n) => !n)}
+            title={nightMode ? t(locale, "night.off") : t(locale, "night.on")}
+            className="p-2 rounded-xl border border-border bg-surface text-ink"
+          >
+            {nightMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={toggleLocale}
+            className="px-2.5 py-2 rounded-xl border border-border bg-surface text-ink text-xs font-medium flex items-center gap-1"
+          >
+            <Languages className="w-3.5 h-3.5" />
+            {locale === "zh" ? "EN" : "中"}
+          </button>
+        </div>
+      </header>
+
+      {/* Main View */}
+      <main className="flex-1 px-4 pt-4 pb-24">
+        {activeTab === "now" && (
+          <NowTab
+            locale={locale}
+            session={session}
+            activities={activeActivities}
+            handoverNote={workspace.handoverNote}
+            nextFeed={nextFeed}
+            nextDiaper={nextDiaper}
+            nextNap={nextNap}
+            lastBreastSide={healthSummary.lastBreastSide}
+            feedingPreference={workspace.baby.feedingPreference}
+            activeTimer={workspace.activeTimer}
+            onAddActivity={handleAddActivity}
+            onSetTimer={handleSetTimer}
+            onSaveHandoverNote={handleSaveHandoverNote}
+            onToast={showToast}
+          />
+        )}
+
+        {activeTab === "timeline" && (
+          <TimelineTab
+            locale={locale}
+            activities={activeActivities}
+            onUpdate={handleUpdateActivity}
+            onDelete={handleDeleteActivity}
+            onToast={showToast}
+          />
+        )}
+
+        {activeTab === "health" && (
+          <HealthTab
+            locale={locale}
+            baby={workspace.baby}
+            summary={healthSummary}
+            range={healthRange}
+            onChangeRange={setHealthRange}
+          />
+        )}
+
+        {activeTab === "family" && (
+          <FamilyTab
+            locale={locale}
+            session={session}
+            workspace={workspace}
+            summary={healthSummary}
+            syncStatus={syncStatus}
+            syncError={syncError}
+            pendingCount={pendingCount}
+            onSyncNow={() => void handleSyncNow()}
+            onConnectCloud={handleConnectCloud}
+            onChangeCloudPin={handleChangeCloudPin}
+            onDisconnectCloud={handleDisconnectCloud}
+            onUpdateSession={(s) => {
+              saveSession(s);
+              setSession(s);
+            }}
+            onUpdateBaby={handleUpdateBaby}
+            onImportWorkspace={handleImportWorkspace}
+            onResetDemo={handleResetDemo}
+            onLogout={handleLogout}
+            onToast={showToast}
+          />
+        )}
+      </main>
+
+      {/* Toast Notification */}
+      {toast && (
+        <div className="no-print fixed bottom-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full text-xs font-semibold shadow-lg flex items-center gap-3 bg-ink text-bg">
+          <span>{toast.msg}</span>
+          {toast.onUndo && (
+            <button
+              type="button"
+              onClick={toast.onUndo}
+              className="px-2 py-0.5 rounded-full bg-feed text-white text-[11px] font-bold"
+            >
+              {t(locale, "common.undo")}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Bottom Tab Bar */}
+      <nav
+        className="no-print fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 border-t border-border px-2 py-2 grid grid-cols-4 backdrop-blur-md"
+        style={{
+          backgroundColor: "color-mix(in srgb, var(--surface) 94%, transparent)",
+        }}
+      >
+        {(
+          [
+            { id: "now", icon: Activity },
+            { id: "timeline", icon: Clock },
+            { id: "health", icon: HeartPulse },
+            { id: "family", icon: Users },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex flex-col items-center gap-1 py-1 rounded-xl transition-colors ${
+                active ? "text-feed" : "text-ink-muted"
+              }`}
+            >
+              <Icon className="w-5 h-5" strokeWidth={active ? 2.4 : 1.8} />
+              <span className="text-[11px] font-medium">
+                {t(locale, `nav.${tab.id}`)}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}

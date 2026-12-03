@@ -1,0 +1,43 @@
+import type { Metadata, Viewport } from "next";
+import { Plus_Jakarta_Sans } from "next/font/google";
+import { PwaBootstrap } from "@/components/PwaBootstrap";
+import "./globals.css";
+
+const jakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+export const metadata: Metadata = {
+  title: "NestNote 暖巢记 · 宝宝节律与健康看板",
+  description:
+    "极简专业的婴幼儿喂奶、排便、睡眠记录与节律预测工具，支持家庭专属码免注册与月嫂交接。",
+  manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "NestNote",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#2E7D6B",
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <html lang="zh-CN" className={jakarta.variable}>
+      <body className="antialiased">
+        <PwaBootstrap />
+        {children}
+      </body>
+    </html>
+  );
+}
