@@ -1,5 +1,7 @@
 export type Locale = "zh" | "en";
 
+export type NightModePref = "auto" | "on" | "off";
+
 export type CaregiverRole = "mom" | "dad" | "nanny" | "grandparent" | "other";
 
 export type ActivityType = "feeding" | "diaper" | "sleep";
@@ -72,11 +74,31 @@ export interface ActivityEvent {
   editHistory?: ActivityEditEntry[];
 }
 
+export type SupplementKey = "d3" | "ad" | "probiotics";
+
+export interface SupplementLogItem {
+  checked: boolean;
+  updatedAt: string; // ISO string (LWW)
+  caregiverName: string;
+}
+
+export type DailySupplementMap = Partial<Record<SupplementKey, SupplementLogItem>>;
+
+export interface GrowthRecord {
+  id: string;
+  date: string; // YYYY-MM-DD
+  weightKg: number;
+  updatedAt: string; // ISO string
+  deletedAt?: string; // 软删除墓碑
+}
+
 export interface BabyProfile {
   name: string;
   birthDate: string; // YYYY-MM-DD
   weightKg?: number;
   feedingPreference: FeedingMethod;
+  supplementsByDate?: Record<string, DailySupplementMap>;
+  growthLogs?: GrowthRecord[];
 }
 
 export interface CaregiverSession {

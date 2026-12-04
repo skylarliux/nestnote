@@ -32,17 +32,21 @@ import {
 } from "@/core/predictions";
 import {
   isDemoCode,
+  loadLastFamilySession,
   loadLocale,
-  loadNightMode,
+  loadNightModePref,
   loadSession,
   normalizeFamilyCode,
+  pruneSupplementsByDate,
+  resolveNightMode,
   saveFeedModePreference,
   saveLocale,
-  saveNightMode,
+  saveNightModePref,
   saveSession,
   STORAGE_KEYS,
 } from "@/core/storage";
 import { cloudStorage, isSupabaseConfigured } from "@/core/supabaseSync";
+import { toLocalDateString } from "@/core/time";
 import type {
   ActivityEvent,
   ActiveTimer,
@@ -51,6 +55,8 @@ import type {
   FamilyWorkspace,
   HealthDateRange,
   Locale,
+  NightModePref,
+  SupplementKey,
   SyncErrorCode,
   SyncStatus,
 } from "@/core/types";
@@ -60,8 +66,10 @@ type TabId = "now" | "timeline" | "health" | "family";
 export default function HomePage() {
   const [hydrated, setHydrated] = useState(false);
   const [locale, setLocale] = useState<Locale>("zh");
-  const [nightMode, setNightMode] = useState(false);
+  const [nightPref, setNightPref] = useState<NightModePref>("auto");
   const [session, setSession] = useState<CaregiverSession | null>(null);
+  const [lastFamilySession, setLastFamilySession] =
+    useState<CaregiverSession | null>(null);
   const [workspace, setWorkspace] = useState<FamilyWorkspace | null>(null);
   const [urlCode, setUrlCode] = useState<string | undefined>(undefined);
   const [activeTab, setActiveTab] = useState<TabId>("now");
@@ -80,9 +88,9 @@ export default function HomePage() {
   // Hydrate client state
   useEffect(() => {
     const savedLocale = loadLocale();
-    const savedNight = loadNightMode();
+    const savedNightPref = loadNightModePref();
     setLocale(savedLocale);
-    setNightMode(savedNight);
+    setNightPref(savedNightPref);
 
     const params = new URLSearchParams(window.location.search);
     const codeParam = params.get("code");
@@ -91,6 +99,7 @@ export default function HomePage() {
     }
 
     const savedSession = loadSession();
+    setLastFamilySession(loadLastFamilySession());
     if (savedSession) {
       setSession(savedSession);
       setWorkspace(cloudStorage.loadWorkspace(savedSession.familyCode));
@@ -137,14 +146,25 @@ export default function HomePage() {
     };
   }, [hydrated, session?.familyCode, session?.familyPin]);
 
+  const now = useMemo(() => new Date(), [tick, workspace]);
+  const nightMode = useMemo(
+    () => resolveNightMode(nightPref, now),
+    [nightPref, now]
+  );
+
   // Apply night mode class on <html>
   useEffect(() => {
     if (!hydrated) return;
     document.documentElement.classList.toggle("night-mode", nightMode);
-    saveNightMode(nightMode);
   }, [nightMode, hydrated]);
 
-  // Refresh countdowns every 30s
+  // Persist night mode preference
+  useEffect(() => {
+    if (!hydrated) return;
+    saveNightModePref(nightPref);
+  }, [nightPref, hydrated]);
+
+  // Refresh countdowns & auto night-mode check every 30s
   useEffect(() => {
     const id = setInterval(() => setTick((v) => v + 1), 30_000);
     return () => clearInterval(id);
@@ -157,13 +177,16 @@ export default function HomePage() {
       if (e.key === STORAGE_KEYS.locale) {
         setLocale(loadLocale());
       } else if (e.key === STORAGE_KEYS.night) {
-        setNightMode(loadNightMode());
+        setNightPref(loadNightModePref());
       } else if (e.key === STORAGE_KEYS.session) {
         const nextSession = loadSession();
         setSession(nextSession);
+        setLastFamilySession(loadLastFamilySession());
         setWorkspace(
           nextSession ? cloudStorage.loadWorkspace(nextSession.familyCode) : null
         );
+      } else if (e.key === STORAGE_KEYS.lastFamilySession) {
+        setLastFamilySession(loadLastFamilySession());
       } else if (
         session &&
         e.key ===
@@ -190,9 +213,27 @@ export default function HomePage() {
     saveLocale(next);
   };
 
+  const cycleNightPref = () => {
+    const next: NightModePref =
+      nightPref === "auto" ? "on" : nightPref === "on" ? "off" : "auto";
+    setNightPref(next);
+    showToast(
+      t(
+        locale,
+        next === "auto"
+          ? "night.toastAuto"
+          : next === "on"
+          ? "night.toastOn"
+          : "night.toastOff"
+      )
+    );
+  };
+
   const handleEnter = (nextSession: CaregiverSession) => {
     saveSession(nextSession);
     setSession(nextSession);
+    setLastFamilySession(loadLastFamilySession());
+    setActiveTab("now");
     setWorkspace(cloudStorage.loadWorkspace(nextSession.familyCode));
     setPendingCount(cloudStorage.getPendingCount?.(nextSession.familyCode) ?? 0);
   };
@@ -298,6 +339,44 @@ export default function HomePage() {
     updateWorkspace((prev) => ({ ...prev, baby, babyUpdatedAt: nowIso }));
   };
 
+  const handleToggleSupplement = (key: SupplementKey) => {
+    if (!session || !workspace) return;
+    const todayKey = toLocalDateString(new Date());
+    const nowIso = new Date().toISOString();
+    const currentItem = workspace.baby.supplementsByDate?.[todayKey]?.[key];
+    const nextChecked = !currentItem?.checked;
+
+    updateWorkspace((prev) => {
+      const prevMap = prev.baby.supplementsByDate ?? {};
+      const prevDay = prevMap[todayKey] ?? {};
+      const nextMap = pruneSupplementsByDate({
+        ...prevMap,
+        [todayKey]: {
+          ...prevDay,
+          [key]: {
+            checked: nextChecked,
+            updatedAt: nowIso,
+            caregiverName: session.caregiverName,
+          },
+        },
+      });
+      return {
+        ...prev,
+        baby: {
+          ...prev.baby,
+          ...(nextMap ? { supplementsByDate: nextMap } : {}),
+        },
+        babyUpdatedAt: nowIso,
+      };
+    });
+
+    showToast(
+      t(locale, nextChecked ? "supp.checkedToast" : "supp.uncheckedToast", {
+        name: t(locale, `supp.${key}`),
+      })
+    );
+  };
+
   const handleSaveHandoverNote = (text: string) => {
     if (!session) return;
     const nowIso = new Date().toISOString();
@@ -339,6 +418,8 @@ export default function HomePage() {
     saveSession(null);
     setSession(null);
     setWorkspace(null);
+    setActiveTab("now");
+    setLastFamilySession(loadLastFamilySession());
     setPendingCount(0);
     setSyncError(null);
   };
@@ -357,6 +438,7 @@ export default function HomePage() {
     if (res.ok) {
       saveSession(nextSession);
       setSession(nextSession);
+      setLastFamilySession(loadLastFamilySession());
     }
     setSyncStatus(cloudStorage.getSyncStatus());
     setSyncError(cloudStorage.getLastSyncError?.() ?? null);
@@ -380,6 +462,7 @@ export default function HomePage() {
       };
       saveSession(nextSession);
       setSession(nextSession);
+      setLastFamilySession(loadLastFamilySession());
     }
     setSyncStatus(cloudStorage.getSyncStatus());
     setSyncError(cloudStorage.getLastSyncError?.() ?? null);
@@ -397,6 +480,7 @@ export default function HomePage() {
     };
     saveSession(nextSession);
     setSession(nextSession);
+    setLastFamilySession(loadLastFamilySession());
     setSyncStatus(cloudStorage.getSyncStatus());
     setSyncError(null);
     setPendingCount(0);
@@ -411,8 +495,6 @@ export default function HomePage() {
       showToast(t(locale, "sync.syncedToast"));
     }
   };
-
-  const now = useMemo(() => new Date(), [tick, workspace]);
 
   const activeActivities = useMemo(
     () => (workspace ? getActiveActivities(workspace.activities) : []),
@@ -467,14 +549,22 @@ export default function HomePage() {
 
   if (!session || !workspace || !healthSummary) {
     return (
-      <OnboardingGate
-        locale={locale}
-        nightMode={nightMode}
-        initialCode={urlCode}
-        onToggleLocale={toggleLocale}
-        onToggleNight={() => setNightMode((n) => !n)}
-        onEnter={handleEnter}
-      />
+      <>
+        <OnboardingGate
+          locale={locale}
+          nightMode={nightMode}
+          nightPref={nightPref}
+          initialCode={urlCode}
+          onToggleLocale={toggleLocale}
+          onToggleNight={cycleNightPref}
+          onEnter={handleEnter}
+        />
+        {toast && (
+          <div className="no-print fixed bottom-8 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full text-xs font-semibold shadow-lg bg-ink text-bg whitespace-nowrap">
+            {toast.msg}
+          </div>
+        )}
+      </>
     );
   }
 
@@ -551,11 +641,22 @@ export default function HomePage() {
             )}
           <button
             type="button"
-            onClick={() => setNightMode((n) => !n)}
-            title={nightMode ? t(locale, "night.off") : t(locale, "night.on")}
-            className="p-2 rounded-xl border border-border bg-surface text-ink"
+            onClick={cycleNightPref}
+            title={
+              nightPref === "auto"
+                ? t(locale, "night.auto")
+                : nightPref === "on"
+                ? t(locale, "night.on")
+                : t(locale, "night.off")
+            }
+            className="relative p-2 rounded-xl border border-border bg-surface text-ink"
           >
             {nightMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            {nightPref === "auto" && (
+              <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-feed text-white text-[9px] font-bold flex items-center justify-center leading-none">
+                A
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -575,13 +676,34 @@ export default function HomePage() {
             <Sparkles className="w-3.5 h-3.5 text-feed shrink-0" />
             <span className="truncate">{t(locale, "demo.bannerText")}</span>
           </span>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="font-semibold text-feed shrink-0 hover:underline underline-offset-2"
-          >
-            {t(locale, "demo.exitToHome")}
-          </button>
+          {lastFamilySession ? (
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleEnter(lastFamilySession)}
+                className="font-semibold text-feed hover:underline underline-offset-2 tabular-nums"
+              >
+                {t(locale, "demo.backToMyFamily", {
+                  code: lastFamilySession.familyCode,
+                })}
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="text-[11px] font-medium text-ink-muted hover:text-ink underline decoration-dotted underline-offset-2"
+              >
+                {t(locale, "demo.backToHomeShort")}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="font-semibold text-feed shrink-0 hover:underline underline-offset-2"
+            >
+              {t(locale, "demo.exitToHome")}
+            </button>
+          )}
         </div>
       )}
 
@@ -599,9 +721,13 @@ export default function HomePage() {
             lastBreastSide={healthSummary.lastBreastSide}
             feedingPreference={workspace.baby.feedingPreference}
             activeTimer={workspace.activeTimer}
+            todaySupplements={
+              workspace.baby.supplementsByDate?.[toLocalDateString(now)]
+            }
             onAddActivity={handleAddActivity}
             onSetTimer={handleSetTimer}
             onSaveHandoverNote={handleSaveHandoverNote}
+            onToggleSupplement={handleToggleSupplement}
             onToast={showToast}
           />
         )}
@@ -623,6 +749,8 @@ export default function HomePage() {
             summary={healthSummary}
             range={healthRange}
             onChangeRange={setHealthRange}
+            onUpdateBaby={handleUpdateBaby}
+            onToast={showToast}
           />
         )}
 
@@ -642,6 +770,7 @@ export default function HomePage() {
             onUpdateSession={(s) => {
               saveSession(s);
               setSession(s);
+              setLastFamilySession(loadLastFamilySession());
             }}
             onUpdateBaby={handleUpdateBaby}
             onImportWorkspace={handleImportWorkspace}

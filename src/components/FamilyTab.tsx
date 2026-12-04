@@ -42,6 +42,7 @@ import {
   mergeWorkspacesById,
   parseWorkspaceBackupJson,
   previewMergeWorkspace,
+  upsertGrowthLogForDate,
 } from "@/core/storage";
 import { isSupabaseConfigured } from "@/core/supabaseSync";
 import { formatClock, toLocalDateString } from "@/core/time";
@@ -213,6 +214,14 @@ export function FamilyTab({
         ? t(locale, "now.awakeSince", { time: formatClock(latest.sleep.endAt) })
         : t(locale, "now.noneYet");
 
+    const todaySupp =
+      workspace.baby.supplementsByDate?.[toLocalDateString(new Date())];
+    const checkedSupplements = (["d3", "ad", "probiotics"] as const)
+      .map((key) => ({ key, item: todaySupp?.[key] }))
+      .filter((entry): entry is { key: "d3" | "ad" | "probiotics"; item: NonNullable<typeof entry.item> } =>
+        Boolean(entry.item?.checked)
+      );
+
     if (locale === "zh") {
       const lines = [
         `【${workspace.baby.name} 交接摘要 · ${workspace.familyCode}】`,
@@ -224,6 +233,15 @@ export function FamilyTab({
         `• 最近排便：${lastDiaperText}`,
         `• 睡眠状态：${sleepText}`,
       ];
+      if (checkedSupplements.length > 0) {
+        const suppSummary = checkedSupplements
+          .map(
+            ({ key, item }) =>
+              `${t("zh", `supp.${key}`)}（${formatClock(item.updatedAt)} ${item.caregiverName}）`
+          )
+          .join("、");
+        lines.push(`• 今日补剂：已喂 ${suppSummary}`);
+      }
       if (workspace.handoverNote?.text) {
         lines.push(
           `• 交接留言：${workspace.handoverNote.text}（${workspace.handoverNote.authorName}）`
@@ -253,6 +271,15 @@ export function FamilyTab({
       `• Last diaper: ${lastDiaperText}`,
       `• Sleep: ${sleepText}`,
     ];
+    if (checkedSupplements.length > 0) {
+      const suppSummary = checkedSupplements
+        .map(
+          ({ key, item }) =>
+            `${t("en", `supp.${key}`)} (${formatClock(item.updatedAt)} ${item.caregiverName})`
+        )
+        .join(", ");
+      lines.push(`• Supplements today: ${suppSummary}`);
+    }
     if (workspace.handoverNote?.text) {
       lines.push(
         `• Note: ${workspace.handoverNote.text} (${workspace.handoverNote.authorName})`
@@ -274,12 +301,33 @@ export function FamilyTab({
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedWeight = weightKg ? Number(weightKg) : undefined;
+    const validWeight =
+      parsedWeight !== undefined &&
+      Number.isFinite(parsedWeight) &&
+      parsedWeight > 0
+        ? Math.round(parsedWeight * 100) / 100
+        : undefined;
+
+    let nextGrowthLogs = workspace.baby.growthLogs;
+    if (
+      validWeight !== undefined &&
+      validWeight !== workspace.baby.weightKg
+    ) {
+      nextGrowthLogs = upsertGrowthLogForDate(
+        workspace.baby.growthLogs,
+        toLocalDateString(new Date()),
+        validWeight
+      );
+    }
+
     onUpdateBaby({
       ...workspace.baby,
       name: babyName.trim() || workspace.baby.name,
       birthDate,
-      weightKg: weightKg ? Number(weightKg) : undefined,
+      weightKg: validWeight,
       feedingPreference,
+      ...(nextGrowthLogs ? { growthLogs: nextGrowthLogs } : {}),
     });
     onToast(t(locale, "log.savedToast"));
   };

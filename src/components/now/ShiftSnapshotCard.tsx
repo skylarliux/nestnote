@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { MessageSquareText, X } from "lucide-react";
+import { Check, MessageSquareText, X } from "lucide-react";
 import { getLatestActivities } from "@/core/activity";
 import { t, type TranslationKey } from "@/core/i18n";
 import { formatClock } from "@/core/time";
@@ -9,10 +9,14 @@ import type {
   ActiveTimer,
   ActivityEvent,
   BreastSide,
+  DailySupplementMap,
   HandoverNote,
   Locale,
   PredictionItem,
+  SupplementKey,
 } from "@/core/types";
+
+const SUPPLEMENT_KEYS: readonly SupplementKey[] = ["d3", "ad", "probiotics"];
 
 interface ShiftSnapshotCardProps {
   locale: Locale;
@@ -23,7 +27,9 @@ interface ShiftSnapshotCardProps {
   nextNap: PredictionItem | null;
   lastBreastSide?: BreastSide;
   activeTimer: ActiveTimer | null;
+  todaySupplements?: DailySupplementMap;
   onSaveHandoverNote: (text: string) => void;
+  onToggleSupplement?: (key: SupplementKey) => void;
 }
 
 export function ShiftSnapshotCard({
@@ -35,7 +41,9 @@ export function ShiftSnapshotCard({
   nextNap,
   lastBreastSide,
   activeTimer,
+  todaySupplements,
   onSaveHandoverNote,
+  onToggleSupplement,
 }: ShiftSnapshotCardProps) {
   const [editingHandover, setEditingHandover] = useState(false);
   const [handoverDraft, setHandoverDraft] = useState(handoverNote?.text ?? "");
@@ -207,6 +215,41 @@ export function ShiftSnapshotCard({
           </button>
         )}
       </div>
+
+      {/* Compact Daily Supplements Check-in Strip */}
+      {onToggleSupplement && (
+        <div className="pt-2 border-t border-border flex items-center gap-1.5 flex-wrap">
+          <span className="text-[11px] font-medium text-ink-muted shrink-0 mr-0.5">
+            {t(locale, "now.supplementsLabel")}
+          </span>
+          {SUPPLEMENT_KEYS.map((key) => {
+            const item = todaySupplements?.[key];
+            const checked = Boolean(item?.checked);
+            const label = t(locale, `supp.${key}` as TranslationKey);
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => onToggleSupplement(key)}
+                aria-pressed={checked}
+                className={`px-2 py-0.5 rounded-full text-[11px] border flex items-center gap-1 transition-colors ${
+                  checked
+                    ? "border-feed bg-feed-soft text-feed font-semibold"
+                    : "border-border bg-bg text-ink-muted hover:border-feed/50"
+                }`}
+              >
+                {checked && <Check className="w-3 h-3 shrink-0" />}
+                <span>{label}</span>
+                {checked && item && (
+                  <span className="tabular-nums font-normal opacity-90">
+                    · {formatClock(item.updatedAt)} {item.caregiverName}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

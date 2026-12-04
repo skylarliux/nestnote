@@ -1,17 +1,27 @@
 "use client";
 
-import React from "react";
+import React, { useMemo, useState } from "react";
 import {
   AlertTriangle,
   CalendarRange,
   CheckCircle2,
   Eye,
   Moon,
+  Plus,
   Printer,
+  Scale,
   ShieldAlert,
+  Trash2,
 } from "lucide-react";
 import { STOOL_SWATCH } from "@/core/constants";
 import { t, type TranslationKey } from "@/core/i18n";
+import {
+  getActiveGrowthLogs,
+  getLatestActiveWeightKg,
+  pruneGrowthLogs,
+  upsertGrowthLogForDate,
+} from "@/core/storage";
+import { toLocalDateString } from "@/core/time";
 import type {
   BabyProfile,
   HealthDateRange,
@@ -28,6 +38,12 @@ interface HealthTabProps {
   summary: HealthSummary;
   range: HealthDateRange;
   onChangeRange: (next: HealthDateRange) => void;
+  onUpdateBaby?: (baby: BabyProfile) => void;
+  onToast?: (msg: string) => void;
+}
+
+function formatKg(val: number): string {
+  return Number(val.toFixed(2)).toString();
 }
 
 const RANGE_PRESETS: HealthRangePreset[] = [
@@ -45,7 +61,120 @@ export function HealthTab({
   summary,
   range,
   onChangeRange,
+  onUpdateBaby,
+  onToast,
 }: HealthTabProps) {
+  const [growthDate, setGrowthDate] = useState(() =>
+    toLocalDateString(new Date())
+  );
+  const [growthWeightDraft, setGrowthWeightDraft] = useState("");
+
+  const activeGrowthLogs = useMemo(
+    () => getActiveGrowthLogs(baby.growthLogs),
+    [baby.growthLogs]
+  );
+
+  const latestGrowth =
+    activeGrowthLogs.length > 0
+      ? activeGrowthLogs[activeGrowthLogs.length - 1]
+      : null;
+  const prevGrowth =
+    activeGrowthLogs.length > 1
+      ? activeGrowthLogs[activeGrowthLogs.length - 2]
+      : null;
+  const weightDelta =
+    latestGrowth && prevGrowth
+      ? Math.round((latestGrowth.weightKg - prevGrowth.weightKg) * 100) / 100
+      : null;
+
+  const handleAddGrowth = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpdateBaby) return;
+    const val = Number(growthWeightDraft);
+    if (!growthDate || !Number.isFinite(val) || val <= 0 || val > 40) {
+      onToast?.(t(locale, "health.growthInvalid"));
+      return;
+    }
+    const nextLogs = upsertGrowthLogForDate(baby.growthLogs, growthDate, val);
+    const nextLatestWeight = getLatestActiveWeightKg(nextLogs);
+    onUpdateBaby({
+      ...baby,
+      weightKg: nextLatestWeight ?? baby.weightKg,
+      growthLogs: nextLogs,
+    });
+    setGrowthWeightDraft("");
+    onToast?.(t(locale, "health.growthSaved"));
+  };
+
+  const handleDeleteGrowth = (id: string) => {
+    if (!onUpdateBaby || !baby.growthLogs) return;
+    const nowIso = new Date().toISOString();
+    const nextLogs = pruneGrowthLogs(
+      baby.growthLogs.map((r) =>
+        r.id === id ? { ...r, deletedAt: nowIso, updatedAt: nowIso } : r
+      )
+    );
+    const nextLatestWeight = getLatestActiveWeightKg(nextLogs);
+    onUpdateBaby({
+      ...baby,
+      weightKg: nextLatestWeight ?? baby.weightKg,
+      ...(nextLogs ? { growthLogs: nextLogs } : { growthLogs: undefined }),
+    });
+  };
+
+  // Precompute responsive SVG coordinates for weight trend chart (>= 2 records)
+  const growthChart = useMemo(() => {
+    if (activeGrowthLogs.length < 2) return null;
+    const width = 320;
+    const height = 132;
+    const padLeft = 36;
+    const padRight = 18;
+    const padTop = 22;
+    const padBottom = 24;
+    const plotW = width - padLeft - padRight;
+    const plotH = height - padTop - padBottom;
+
+    const weights = activeGrowthLogs.map((r) => r.weightKg);
+    const rawMin = Math.min(...weights);
+    const rawMax = Math.max(...weights);
+    const span = rawMax - rawMin;
+    const margin = span < 0.2 ? 0.4 : span * 0.2;
+    const yMin = Math.max(0, Math.floor((rawMin - margin) * 10) / 10);
+    const yMax = Math.ceil((rawMax + margin) * 10) / 10;
+    const ySpan = Math.max(0.2, yMax - yMin);
+
+    const points = activeGrowthLogs.map((r, idx) => {
+      const x =
+        padLeft +
+        (activeGrowthLogs.length === 1
+          ? plotW / 2
+          : (idx / (activeGrowthLogs.length - 1)) * plotW);
+      const y = padTop + plotH - ((r.weightKg - yMin) / ySpan) * plotH;
+      return {
+        ...r,
+        x,
+        y,
+        shortDate: r.date.slice(5), // MM-DD
+      };
+    });
+
+    const polylinePoints = points
+      .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+      .join(" ");
+    const areaPath = [
+      `M ${points[0].x.toFixed(1)} ${(padTop + plotH).toFixed(1)}`,
+      ...points.map((p) => `L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`),
+      `L ${points[points.length - 1].x.toFixed(1)} ${(padTop + plotH).toFixed(1)}`,
+      "Z",
+    ].join(" ");
+
+    const yTicks = [yMin, yMin + ySpan / 2, yMax].map((val) => ({
+      val,
+      y: padTop + plotH - ((val - yMin) / ySpan) * plotH,
+    }));
+
+    return { width, height, padLeft, padRight, padTop, plotH, points, polylinePoints, areaPath, yTicks };
+  }, [activeGrowthLogs]);
   const { rangeStats } = summary;
   const isMultiDay = summary.dayCount > 1;
   const rangeLabel =
@@ -488,6 +617,224 @@ export function HealthTab({
         <p className="text-[10px]" style={{ color: "var(--ink-muted)" }}>
           {t(locale, "health.inProgressHint")}
         </p>
+      </section>
+
+      {/* Weight Growth Trend Card */}
+      <section className="rounded-2xl p-4 border border-border bg-surface space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold flex items-center gap-1.5">
+            <Scale className="w-3.5 h-3.5 text-feed shrink-0" />
+            {t(locale, "health.growthTitle")}
+          </span>
+          {latestGrowth ? (
+            <span className="text-xs font-bold tabular-nums text-feed shrink-0">
+              {formatKg(latestGrowth.weightKg)} kg
+              {weightDelta !== null && (
+                <span className="ml-1 text-[11px] font-medium text-ink-muted">
+                  ({weightDelta >= 0 ? "+" : ""}
+                  {formatKg(weightDelta)} kg)
+                </span>
+              )}
+            </span>
+          ) : baby.weightKg ? (
+            <span className="text-xs font-semibold tabular-nums text-ink-muted shrink-0">
+              {formatKg(baby.weightKg)} kg
+            </span>
+          ) : null}
+        </div>
+
+        {/* Inline Lightweight Add Form */}
+        {onUpdateBaby && (
+          <form
+            onSubmit={handleAddGrowth}
+            className="no-print flex items-center gap-1.5"
+          >
+            <input
+              type="date"
+              value={growthDate}
+              onChange={(e) => setGrowthDate(e.target.value)}
+              aria-label={t(locale, "health.growthDate")}
+              className="px-2.5 py-1.5 rounded-xl border border-border bg-bg text-ink text-xs tabular-nums outline-none min-w-0"
+            />
+            <div className="relative flex-1 min-w-0">
+              <input
+                type="number"
+                step="0.01"
+                min="0.5"
+                max="40"
+                value={growthWeightDraft}
+                onChange={(e) => setGrowthWeightDraft(e.target.value)}
+                placeholder={t(locale, "health.growthWeightPlaceholder")}
+                className="w-full px-2.5 py-1.5 pr-7 rounded-xl border border-border bg-bg text-ink text-xs tabular-nums outline-none"
+              />
+              <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-ink-muted pointer-events-none">
+                kg
+              </span>
+            </div>
+            <button
+              type="submit"
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-feed text-white flex items-center gap-1 shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {t(locale, "health.growthSave")}
+            </button>
+          </form>
+        )}
+
+        {/* Native Responsive SVG Dot-Line Chart (>= 2 valid records) */}
+        {growthChart ? (
+          <div className="w-full overflow-hidden">
+            <svg
+              viewBox={`0 0 ${growthChart.width} ${growthChart.height}`}
+              className="w-full h-auto block"
+              role="img"
+              aria-label={t(locale, "health.growthTitle")}
+            >
+              {/* Horizontal Grid Lines & Y-Axis Labels */}
+              {growthChart.yTicks.map((tick, i) => (
+                <g key={i}>
+                  <line
+                    x1={growthChart.padLeft}
+                    y1={tick.y}
+                    x2={growthChart.width - growthChart.padRight}
+                    y2={tick.y}
+                    stroke="var(--border)"
+                    strokeWidth="1"
+                    strokeDasharray="3 3"
+                  />
+                  <text
+                    x={growthChart.padLeft - 6}
+                    y={tick.y + 3}
+                    textAnchor="end"
+                    fontSize="9"
+                    fill="var(--ink-muted)"
+                  >
+                    {formatKg(tick.val)}
+                  </text>
+                </g>
+              ))}
+
+              {/* Subtle Fill Area */}
+              <path
+                d={growthChart.areaPath}
+                fill="var(--feed)"
+                fillOpacity="0.1"
+              />
+
+              {/* Trend Polyline */}
+              <polyline
+                fill="none"
+                stroke="var(--feed)"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                points={growthChart.polylinePoints}
+              />
+
+              {/* Data Points + Labels */}
+              {growthChart.points.map((pt, idx) => {
+                const count = growthChart.points.length;
+                const isEdge = idx === 0 || idx === count - 1;
+                const showValueLabel =
+                  count <= 7 || isEdge || idx % Math.ceil(count / 5) === 0;
+                const showDateLabel =
+                  count <= 6 || isEdge || idx % Math.ceil(count / 4) === 0;
+
+                return (
+                  <g key={pt.id}>
+                    <circle
+                      cx={pt.x}
+                      cy={pt.y}
+                      r="3.8"
+                      fill="var(--surface)"
+                      stroke="var(--feed)"
+                      strokeWidth="2.2"
+                    />
+                    {showValueLabel && (
+                      <text
+                        x={pt.x}
+                        y={pt.y - 8}
+                        textAnchor="middle"
+                        fontSize="9.5"
+                        fontWeight="600"
+                        fill="var(--ink)"
+                      >
+                        {formatKg(pt.weightKg)}
+                      </text>
+                    )}
+                    {showDateLabel && (
+                      <text
+                        x={pt.x}
+                        y={growthChart.height - 6}
+                        textAnchor="middle"
+                        fontSize="9"
+                        fill="var(--ink-muted)"
+                      >
+                        {pt.shortDate}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+        ) : (
+          <div className="text-xs text-ink-muted py-1">
+            {activeGrowthLogs.length === 1
+              ? t(locale, "health.growthOneRecordHint")
+              : t(locale, "health.growthEmpty")}
+          </div>
+        )}
+
+        {/* Recent Weigh-in Entries with Soft Delete */}
+        {activeGrowthLogs.length > 0 && (
+          <div className="pt-2 border-t border-border divide-y divide-border">
+            {[...activeGrowthLogs]
+              .reverse()
+              .slice(0, 6)
+              .map((rec, idx, arr) => {
+                const olderRec = arr[idx + 1];
+                const diff = olderRec
+                  ? Math.round((rec.weightKg - olderRec.weightKg) * 100) / 100
+                  : null;
+                return (
+                  <div
+                    key={rec.id}
+                    className="py-1.5 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="tabular-nums text-ink-muted">
+                        {rec.date}
+                      </span>
+                      <span className="font-semibold tabular-nums text-ink">
+                        {formatKg(rec.weightKg)} kg
+                      </span>
+                      {diff !== null && (
+                        <span
+                          className={`text-[11px] tabular-nums ${
+                            diff >= 0 ? "text-feed" : "text-caution"
+                          }`}
+                        >
+                          {diff >= 0 ? "+" : ""}
+                          {formatKg(diff)} kg
+                        </span>
+                      )}
+                    </div>
+                    {onUpdateBaby && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteGrowth(rec.id)}
+                        aria-label={t(locale, "health.growthDelete")}
+                        className="no-print p-1 rounded-lg text-ink-muted hover:text-caution hover:bg-caution-soft transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+          </div>
+        )}
       </section>
 
       {/* Stool Color Distribution */}

@@ -239,6 +239,11 @@ const zh = {
   "health.inProgressHint": "带“今天”标记的柱子代表当天尚未结束；淡灰表示当天暂无记录。",
   "night.on": "夜间护眼",
   "night.off": "日间模式",
+  "night.auto": "自动护眼 (21:00–06:30)",
+  "night.toastAuto": "夜间护眼：自动 (21:00–06:30)",
+  "night.toastOn": "夜间护眼：常开",
+  "night.toastOff": "日间模式：常关",
+  "time.loadMore": "加载更早记录（还有 {days} 天 · {count} 条）",
 
   // UX Additions
   "common.undo": "撤销",
@@ -300,6 +305,30 @@ const zh = {
   // Demo Mode Banner
   "demo.bannerText": "当前为体验演示数据",
   "demo.exitToHome": "返回首页创建家庭 →",
+  "demo.backToMyFamily": "回到我的家庭 ({code}) →",
+  "demo.backToHomeShort": "回首页",
+
+  // Phase 3: Last Family Quick Entry & Daily Supplements
+  "onboard.lastFamilyTitle": "上次使用的家庭",
+  "onboard.lastFamilyEnter": "一键进入",
+  "onboard.lastFamilyClear": "清除本机记忆",
+  "now.supplementsLabel": "今日补剂",
+  "supp.d3": "D3",
+  "supp.ad": "AD",
+  "supp.probiotics": "益生菌",
+  "supp.checkedToast": "已打卡今日 {name}",
+  "supp.uncheckedToast": "已取消今日 {name} 打卡",
+
+  // Phase 3: Weight Growth Trend
+  "health.growthTitle": "体重生长趋势 (kg)",
+  "health.growthDate": "称重日期",
+  "health.growthWeightPlaceholder": "如 5.2",
+  "health.growthSave": "保存",
+  "health.growthEmpty": "记录 2 次以上体重后自动绘制生长折线趋势图",
+  "health.growthOneRecordHint": "再记录 1 次体重即可生成折线趋势图",
+  "health.growthInvalid": "请输入有效的体重数值（例如 5.2）",
+  "health.growthDelete": "删除体重记录",
+  "health.growthSaved": "已记录体重",
 } as const;
 
 export type TranslationKey = keyof typeof zh;
@@ -528,6 +557,11 @@ const en: Record<TranslationKey, string> = {
   "health.inProgressHint": "Bars labeled \"Today\" are still in progress; faded bars indicate no logs yet.",
   "night.on": "Night Safe",
   "night.off": "Day Mode",
+  "night.auto": "Auto Night (21:00–06:30)",
+  "night.toastAuto": "Night mode: Auto (21:00–06:30)",
+  "night.toastOn": "Night mode: Always On",
+  "night.toastOff": "Day mode: Always Off",
+  "time.loadMore": "Load earlier logs ({days} more days · {count} entries)",
 
   // UX Additions
   "common.undo": "Undo",
@@ -589,6 +623,30 @@ const en: Record<TranslationKey, string> = {
   // Demo Mode Banner
   "demo.bannerText": "Demo mode · sample data",
   "demo.exitToHome": "Back to Home →",
+  "demo.backToMyFamily": "Back to {code} →",
+  "demo.backToHomeShort": "Home",
+
+  // Phase 3: Last Family Quick Entry & Daily Supplements
+  "onboard.lastFamilyTitle": "Recent family",
+  "onboard.lastFamilyEnter": "Quick Enter",
+  "onboard.lastFamilyClear": "Forget on this device",
+  "now.supplementsLabel": "Today's Supplements",
+  "supp.d3": "D3",
+  "supp.ad": "AD",
+  "supp.probiotics": "Probiotics",
+  "supp.checkedToast": "Logged {name} for today",
+  "supp.uncheckedToast": "Unchecked {name} for today",
+
+  // Phase 3: Weight Growth Trend
+  "health.growthTitle": "Weight Growth Trend (kg)",
+  "health.growthDate": "Weigh-in Date",
+  "health.growthWeightPlaceholder": "e.g. 5.2",
+  "health.growthSave": "Save",
+  "health.growthEmpty": "Log 2+ weights to draw the growth trend line",
+  "health.growthOneRecordHint": "Add 1 more weight entry to draw the trend line",
+  "health.growthInvalid": "Please enter a valid weight (e.g. 5.2)",
+  "health.growthDelete": "Delete weight entry",
+  "health.growthSaved": "Weight logged",
 };
 
 const dictionaries: Record<Locale, Record<TranslationKey, string>> = { zh, en };

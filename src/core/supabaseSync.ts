@@ -3,6 +3,7 @@ import {
   getActivityVersionMs,
   isDemoCode,
   LocalStorageAdapter,
+  mergeBabyProfiles,
   mergeWorkspacesById,
   normalizeFamilyCode,
   STORAGE_KEYS,
@@ -809,8 +810,80 @@ export class SupabaseSyncAdapter implements StorageAdapter {
         if (outbox.babyDirty) {
           const babyTs = localWs.babyUpdatedAt;
           if (babyTs) {
-            familyMeta.baby = localWs.baby;
-            familyMeta.babyUpdatedAt = babyTs;
+            let babyToPush = localWs.baby;
+            let babyUpdatedAtToPush = babyTs;
+
+            // Pre-pull latest remote baby metadata so concurrent supplement toggles or profile edits merge losslessly
+            const { data: prePullData, error: prePullErr } = await client.rpc(
+              "nestnote_pull_changes",
+              {
+                p_family_code: code,
+                p_pin_hash: pinHash,
+                p_since: new Date().toISOString(),
+              }
+            );
+
+            if (prePullErr) {
+              const errCode = this.classifySupabaseError(prePullErr);
+              this.setStatus("error", errCode);
+              if (errCode !== "unauthorized") this.scheduleRetry();
+              return "error";
+            }
+
+            const prePullRes = prePullData as RpcPullResult | null;
+            if (!prePullRes || !prePullRes.ok) {
+              const errCode: SyncErrorCode =
+                prePullRes?.error === "invalid_pin"
+                  ? "invalid_pin"
+                  : "unauthorized";
+              this.connected = false;
+              this.teardownChannel();
+              this.setStatus("error", errCode);
+              return "error";
+            }
+
+            const remoteBaby = validateBabyProfile(prePullRes.family?.baby);
+            const remoteBabyUpdatedAt =
+              typeof prePullRes.family?.babyUpdatedAt === "string"
+                ? prePullRes.family.babyUpdatedAt
+                : undefined;
+
+            if (remoteBaby) {
+              const mergedBabyResult = mergeBabyProfiles(
+                localWs.baby,
+                babyTs,
+                remoteBaby,
+                remoteBabyUpdatedAt
+              );
+              babyToPush = mergedBabyResult.baby;
+
+              const localMs = Date.parse(babyTs);
+              const remoteMs = remoteBabyUpdatedAt
+                ? Date.parse(remoteBabyUpdatedAt)
+                : Number.NaN;
+              const pushMs = Math.max(
+                Date.now(),
+                Number.isNaN(localMs) ? 0 : localMs,
+                Number.isNaN(remoteMs) ? 0 : remoteMs + 1
+              );
+              babyUpdatedAtToPush = new Date(pushMs).toISOString();
+
+              if (
+                JSON.stringify(babyToPush) !== JSON.stringify(localWs.baby) ||
+                babyUpdatedAtToPush !== localWs.babyUpdatedAt
+              ) {
+                const updatedLocal: FamilyWorkspace = {
+                  ...localWs,
+                  baby: babyToPush,
+                  babyUpdatedAt: babyUpdatedAtToPush,
+                };
+                this.local.saveWorkspace(updatedLocal);
+                this.notifyWorkspace(code, updatedLocal);
+              }
+            }
+
+            familyMeta.baby = babyToPush;
+            familyMeta.babyUpdatedAt = babyUpdatedAtToPush;
           }
         }
         if (outbox.timerDirty) {

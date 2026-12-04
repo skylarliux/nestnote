@@ -1,5 +1,11 @@
-const CACHE_NAME = "nestnote-shell-v2";
-const APP_SHELL_URLS = ["/", "/manifest.json", "/icon.svg"];
+const CACHE_NAME = "nestnote-shell-v3";
+const APP_SHELL_URLS = [
+  "/",
+  "/manifest.json",
+  "/icon.svg",
+  "/apple-touch-icon.png",
+  "/icon-192.png",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

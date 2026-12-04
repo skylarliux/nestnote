@@ -37,6 +37,7 @@ export function TimelineTab({
   onToast,
 }: TimelineTabProps) {
   const [filter, setFilter] = useState<"all" | ActivityType>("all");
+  const [visibleDays, setVisibleDays] = useState(7);
   const [editing, setEditing] = useState<ActivityEvent | null>(null);
 
   const sorted = useMemo(
@@ -117,7 +118,10 @@ export function TimelineTab({
               <button
                 key={f}
                 type="button"
-                onClick={() => setFilter(f)}
+                onClick={() => {
+                  setFilter(f);
+                  setVisibleDays(7);
+                }}
                 className={`px-3.5 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
                   active
                     ? "bg-ink border-ink text-bg"
@@ -145,7 +149,7 @@ export function TimelineTab({
         </div>
       ) : (
         <div className="space-y-4">
-          {grouped.map(([day, items]) => (
+          {grouped.slice(0, visibleDays).map(([day, items]) => (
             <div key={day} className="space-y-2">
               <div className="text-xs font-semibold px-1 tabular-nums text-ink-muted">
                 {day}
@@ -243,6 +247,20 @@ export function TimelineTab({
               </div>
             </div>
           ))}
+          {grouped.length > visibleDays && (
+            <button
+              type="button"
+              onClick={() => setVisibleDays((v) => v + 7)}
+              className="w-full py-2.5 rounded-2xl border border-border bg-surface text-xs font-semibold text-feed hover:bg-feed-soft transition-colors"
+            >
+              {t(locale, "time.loadMore", {
+                days: grouped.length - visibleDays,
+                count: grouped
+                  .slice(visibleDays)
+                  .reduce((sum, [, items]) => sum + items.length, 0),
+              })}
+            </button>
+          )}
         </div>
       )}
 

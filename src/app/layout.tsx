@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
+import { AppErrorBoundary } from "@/components/AppErrorBoundary";
 import { PwaBootstrap } from "@/components/PwaBootstrap";
 import "./globals.css";
 
@@ -14,6 +15,15 @@ export const metadata: Metadata = {
   description:
     "极简专业的婴幼儿喂奶、排便、睡眠记录与节律预测工具，支持家庭专属码免注册与月嫂交接。",
   manifest: "/manifest.json",
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: [
+      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
@@ -36,7 +46,7 @@ export default function RootLayout({
     <html lang="zh-CN" className={jakarta.variable}>
       <body className="antialiased">
         <PwaBootstrap />
-        {children}
+        <AppErrorBoundary>{children}</AppErrorBoundary>
       </body>
     </html>
   );

@@ -9,23 +9,29 @@ import type {
   BreastSide,
   CaregiverRole,
   CaregiverSession,
+  DailySupplementMap,
   DiaperKind,
   DiaperPayload,
   FamilyWorkspace,
   FeedingMethod,
   FeedingPayload,
+  GrowthRecord,
   HandoverNote,
   Locale,
+  NightModePref,
   SleepPayload,
   SnapshotMergePreview,
   StoolColor,
   StoolTexture,
+  SupplementKey,
+  SupplementLogItem,
   SyncErrorCode,
   SyncStatus,
   WakeReason,
 } from "./types";
 
 const SESSION_KEY = "nestnote:session:v1";
+const LAST_FAMILY_SESSION_KEY = "nestnote:last_family:v1";
 const LOCALE_KEY = "nestnote:locale:v1";
 const NIGHT_KEY = "nestnote:night:v1";
 const FEED_MODE_KEY = "nestnote:feedmode:v1";
@@ -36,6 +42,7 @@ const SYNC_CURSOR_PREFIX = "nestnote:cursor:v1:";
 
 export const STORAGE_KEYS = {
   session: SESSION_KEY,
+  lastFamilySession: LAST_FAMILY_SESSION_KEY,
   locale: LOCALE_KEY,
   night: NIGHT_KEY,
   feedMode: FEED_MODE_KEY,
@@ -156,6 +163,16 @@ export class LocalStorageAdapter implements StorageAdapter {
           if (parsed.activeTimer && parsed.activeTimer.type !== "sleep") {
             parsed.activeTimer = null;
           }
+          if (Array.isArray(parsed.activities)) {
+            const pruned = pruneExpiredTombstones(parsed.activities);
+            if (pruned.length !== parsed.activities.length) {
+              parsed.activities = pruned;
+              window.localStorage.setItem(
+                WORKSPACE_PREFIX + code,
+                JSON.stringify(parsed)
+              );
+            }
+          }
           return parsed;
         } catch {
           // fallback below
@@ -215,12 +232,64 @@ export function loadSession(): CaregiverSession | null {
   }
 }
 
+export function loadLastFamilySession(): CaregiverSession | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.localStorage.getItem(LAST_FAMILY_SESSION_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<CaregiverSession>;
+    if (
+      typeof parsed.familyCode !== "string" ||
+      !normalizeFamilyCode(parsed.familyCode) ||
+      isDemoCode(parsed.familyCode) ||
+      typeof parsed.caregiverName !== "string" ||
+      !parsed.caregiverName.trim() ||
+      !VALID_ROLES.has(parsed.caregiverRole as CaregiverRole)
+    ) {
+      return null;
+    }
+    return {
+      familyCode: normalizeFamilyCode(parsed.familyCode),
+      caregiverName: parsed.caregiverName.trim(),
+      caregiverRole: parsed.caregiverRole as CaregiverRole,
+      ...(typeof parsed.familyPin === "string" && parsed.familyPin.trim()
+        ? { familyPin: parsed.familyPin.trim() }
+        : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastFamilySession(session: CaregiverSession | null): void {
+  if (typeof window === "undefined") return;
+  if (!session || isDemoCode(session.familyCode)) {
+    if (!session) {
+      window.localStorage.removeItem(LAST_FAMILY_SESSION_KEY);
+    }
+    return;
+  }
+  const normalized: CaregiverSession = {
+    familyCode: normalizeFamilyCode(session.familyCode),
+    caregiverName: session.caregiverName.trim() || "妈妈",
+    caregiverRole: session.caregiverRole,
+    ...(session.familyPin?.trim() ? { familyPin: session.familyPin.trim() } : {}),
+  };
+  window.localStorage.setItem(
+    LAST_FAMILY_SESSION_KEY,
+    JSON.stringify(normalized)
+  );
+}
+
 export function saveSession(session: CaregiverSession | null): void {
   if (typeof window === "undefined") return;
   if (!session) {
     window.localStorage.removeItem(SESSION_KEY);
   } else {
     window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    if (!isDemoCode(session.familyCode)) {
+      saveLastFamilySession(session);
+    }
   }
 }
 
@@ -235,14 +304,36 @@ export function saveLocale(locale: Locale): void {
   window.localStorage.setItem(LOCALE_KEY, locale);
 }
 
+export function loadNightModePref(): NightModePref {
+  if (typeof window === "undefined") return "auto";
+  const raw = window.localStorage.getItem(NIGHT_KEY);
+  if (raw === "1" || raw === "on") return "on";
+  if (raw === "0" || raw === "off") return "off";
+  return "auto";
+}
+
+export function saveNightModePref(pref: NightModePref): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(NIGHT_KEY, pref);
+}
+
+export function resolveNightMode(
+  pref: NightModePref,
+  now: Date = new Date()
+): boolean {
+  if (pref === "on") return true;
+  if (pref === "off") return false;
+  const h = now.getHours();
+  const m = now.getMinutes();
+  return h >= 21 || h < 6 || (h === 6 && m < 30);
+}
+
 export function loadNightMode(): boolean {
-  if (typeof window === "undefined") return false;
-  return window.localStorage.getItem(NIGHT_KEY) === "1";
+  return resolveNightMode(loadNightModePref());
 }
 
 export function saveNightMode(night: boolean): void {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(NIGHT_KEY, night ? "1" : "0");
+  saveNightModePref(night ? "on" : "off");
 }
 
 export function hasFeedModePreference(): boolean {
@@ -310,6 +401,12 @@ const VALID_WAKE_REASONS = new Set<WakeReason>([
   "put_down",
   "noise",
 ]);
+const VALID_SUPPLEMENT_KEYS: readonly SupplementKey[] = [
+  "d3",
+  "ad",
+  "probiotics",
+];
+const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function isPlainRecord(val: unknown): val is Record<string, unknown> {
   return typeof val === "object" && val !== null && !Array.isArray(val);
@@ -317,6 +414,180 @@ function isPlainRecord(val: unknown): val is Record<string, unknown> {
 
 function isValidIsoDate(val: unknown): val is string {
   return typeof val === "string" && val.length > 0 && !Number.isNaN(Date.parse(val));
+}
+
+export function pruneExpiredTombstones(
+  activities: ActivityEvent[],
+  nowMs = Date.now(),
+  retentionDays = 90
+): ActivityEvent[] {
+  const retentionMs = retentionDays * 86_400_000;
+  return activities.filter((act) => {
+    if (!act.deletedAt) return true;
+    const deletedMs = Date.parse(act.deletedAt);
+    if (Number.isNaN(deletedMs)) return true;
+    return nowMs - deletedMs <= retentionMs;
+  });
+}
+
+export function pruneSupplementsByDate(
+  map: Record<string, DailySupplementMap> | undefined,
+  nowMs = Date.now(),
+  retentionDays = 90
+): Record<string, DailySupplementMap> | undefined {
+  if (!map) return undefined;
+  const cutoffMs = nowMs - retentionDays * 86_400_000;
+  const result: Record<string, DailySupplementMap> = {};
+  let hasAny = false;
+
+  for (const [dateKey, dayMap] of Object.entries(map)) {
+    if (!DATE_KEY_RE.test(dateKey) || !isPlainRecord(dayMap)) continue;
+    const dayEndMs = Date.parse(`${dateKey}T23:59:59Z`);
+    if (Number.isNaN(dayEndMs) || dayEndMs < cutoffMs) continue;
+    const cleanedDay: DailySupplementMap = {};
+    let dayHasAny = false;
+    for (const key of VALID_SUPPLEMENT_KEYS) {
+      const item = dayMap[key];
+      if (
+        isPlainRecord(item) &&
+        typeof item.checked === "boolean" &&
+        isValidIsoDate(item.updatedAt)
+      ) {
+        cleanedDay[key] = {
+          checked: item.checked,
+          updatedAt: item.updatedAt,
+          caregiverName:
+            typeof item.caregiverName === "string" && item.caregiverName.trim()
+              ? item.caregiverName.trim()
+              : "照护者",
+        };
+        dayHasAny = true;
+      }
+    }
+    if (dayHasAny) {
+      result[dateKey] = cleanedDay;
+      hasAny = true;
+    }
+  }
+
+  return hasAny ? result : undefined;
+}
+
+export function pruneGrowthLogs(
+  logs: GrowthRecord[] | undefined,
+  nowMs = Date.now(),
+  retentionDays = 90
+): GrowthRecord[] | undefined {
+  if (!logs || logs.length === 0) return undefined;
+  const retentionMs = retentionDays * 86_400_000;
+  const byId = new Map<string, GrowthRecord>();
+
+  for (const item of logs) {
+    if (
+      !isPlainRecord(item) ||
+      typeof item.id !== "string" ||
+      !item.id.trim() ||
+      typeof item.date !== "string" ||
+      !DATE_KEY_RE.test(item.date) ||
+      typeof item.weightKg !== "number" ||
+      !Number.isFinite(item.weightKg) ||
+      item.weightKg <= 0 ||
+      !isValidIsoDate(item.updatedAt)
+    ) {
+      continue;
+    }
+
+    const deletedAt = isValidIsoDate(item.deletedAt) ? item.deletedAt : undefined;
+    if (deletedAt) {
+      const deletedMs = Date.parse(deletedAt);
+      if (!Number.isNaN(deletedMs) && nowMs - deletedMs > retentionMs) {
+        continue;
+      }
+    }
+
+    const cleaned: GrowthRecord = {
+      id: item.id.trim(),
+      date: item.date,
+      weightKg: Math.round(item.weightKg * 100) / 100,
+      updatedAt: item.updatedAt,
+      ...(deletedAt ? { deletedAt } : {}),
+    };
+
+    const existing = byId.get(cleaned.id);
+    if (!existing) {
+      byId.set(cleaned.id, cleaned);
+    } else {
+      const existingMs = Date.parse(existing.updatedAt);
+      const incomingMs = Date.parse(cleaned.updatedAt);
+      if (
+        incomingMs > existingMs ||
+        (incomingMs === existingMs && cleaned.deletedAt && !existing.deletedAt)
+      ) {
+        byId.set(cleaned.id, cleaned);
+      }
+    }
+  }
+
+  if (byId.size === 0) return undefined;
+  return Array.from(byId.values()).sort(
+    (a, b) => a.date.localeCompare(b.date) || a.updatedAt.localeCompare(b.updatedAt)
+  );
+}
+
+export function getActiveGrowthLogs(logs?: GrowthRecord[]): GrowthRecord[] {
+  if (!logs || logs.length === 0) return [];
+  return logs
+    .filter((r) => !r.deletedAt)
+    .sort(
+      (a, b) => a.date.localeCompare(b.date) || a.updatedAt.localeCompare(b.updatedAt)
+    );
+}
+
+export function getLatestActiveWeightKg(logs?: GrowthRecord[]): number | undefined {
+  const active = getActiveGrowthLogs(logs);
+  if (active.length === 0) return undefined;
+  return active[active.length - 1].weightKg;
+}
+
+export function upsertGrowthLogForDate(
+  logs: GrowthRecord[] | undefined,
+  date: string,
+  weightKg: number,
+  nowIso = new Date().toISOString()
+): GrowthRecord[] {
+  const rounded = Math.round(weightKg * 100) / 100;
+  const list = logs ? [...logs] : [];
+  // Find latest active record on the same date to update in-place (preserves ID for LWW sync)
+  let targetIdx = -1;
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (!list[i].deletedAt && list[i].date === date) {
+      targetIdx = i;
+      break;
+    }
+  }
+
+  if (targetIdx >= 0) {
+    list[targetIdx] = {
+      ...list[targetIdx],
+      weightKg: rounded,
+      updatedAt: nowIso,
+      deletedAt: undefined,
+    };
+  } else {
+    list.push({
+      id: `gr_${generateActivityId()}`,
+      date,
+      weightKg: rounded,
+      updatedAt: nowIso,
+    });
+  }
+
+  return (
+    pruneGrowthLogs(list) ??
+    list.sort(
+      (a, b) => a.date.localeCompare(b.date) || a.updatedAt.localeCompare(b.updatedAt)
+    )
+  );
 }
 
 export function validateBabyProfile(raw: unknown): BabyProfile | null {
@@ -332,11 +603,21 @@ export function validateBabyProfile(raw: unknown): BabyProfile | null {
     typeof raw.weightKg === "number" && Number.isFinite(raw.weightKg) && raw.weightKg > 0
       ? raw.weightKg
       : undefined;
+  const supplementsByDate = isPlainRecord(raw.supplementsByDate)
+    ? pruneSupplementsByDate(
+        raw.supplementsByDate as Record<string, DailySupplementMap>
+      )
+    : undefined;
+  const growthLogs = Array.isArray(raw.growthLogs)
+    ? pruneGrowthLogs(raw.growthLogs as GrowthRecord[])
+    : undefined;
   return {
     name: raw.name.trim(),
     birthDate: raw.birthDate.slice(0, 10),
     weightKg,
     feedingPreference: pref,
+    ...(supplementsByDate ? { supplementsByDate } : {}),
+    ...(growthLogs ? { growthLogs } : {}),
   };
 }
 
@@ -832,6 +1113,133 @@ export function backupWorkspaceLocally(ws: FamilyWorkspace): string | null {
   }
 }
 
+export function mergeSupplementsByDate(
+  a?: Record<string, DailySupplementMap>,
+  b?: Record<string, DailySupplementMap>,
+  nowMs = Date.now()
+): Record<string, DailySupplementMap> | undefined {
+  if (!a && !b) return undefined;
+  const allDates = new Set<string>([
+    ...Object.keys(a ?? {}),
+    ...Object.keys(b ?? {}),
+  ]);
+  const merged: Record<string, DailySupplementMap> = {};
+
+  for (const dateKey of allDates) {
+    const dayA = a?.[dateKey];
+    const dayB = b?.[dateKey];
+    const dayMerged: DailySupplementMap = {};
+    for (const key of VALID_SUPPLEMENT_KEYS) {
+      const itemA = dayA?.[key];
+      const itemB = dayB?.[key];
+      if (itemA && !itemB) {
+        dayMerged[key] = itemA;
+      } else if (!itemA && itemB) {
+        dayMerged[key] = itemB;
+      } else if (itemA && itemB) {
+        const msA = Date.parse(itemA.updatedAt);
+        const msB = Date.parse(itemB.updatedAt);
+        if (Number.isNaN(msA) || (!Number.isNaN(msB) && msB > msA)) {
+          dayMerged[key] = itemB;
+        } else {
+          dayMerged[key] = itemA;
+        }
+      }
+    }
+    if (Object.keys(dayMerged).length > 0) {
+      merged[dateKey] = dayMerged;
+    }
+  }
+
+  return pruneSupplementsByDate(merged, nowMs);
+}
+
+export function mergeGrowthLogs(
+  a?: GrowthRecord[],
+  b?: GrowthRecord[],
+  nowMs = Date.now()
+): GrowthRecord[] | undefined {
+  if (!a?.length && !b?.length) return undefined;
+  const byId = new Map<string, GrowthRecord>();
+
+  for (const item of a ?? []) {
+    byId.set(item.id, item);
+  }
+  for (const item of b ?? []) {
+    const existing = byId.get(item.id);
+    if (!existing) {
+      byId.set(item.id, item);
+    } else {
+      const existingMs = Date.parse(existing.updatedAt);
+      const incomingMs = Date.parse(item.updatedAt);
+      if (
+        Number.isNaN(existingMs) ||
+        (!Number.isNaN(incomingMs) && incomingMs > existingMs) ||
+        (incomingMs === existingMs && item.deletedAt && !existing.deletedAt)
+      ) {
+        byId.set(item.id, item);
+      }
+    }
+  }
+
+  return pruneGrowthLogs(Array.from(byId.values()), nowMs);
+}
+
+export function mergeBabyProfiles(
+  current: BabyProfile,
+  currentUpdatedAt: string | undefined,
+  incoming: BabyProfile,
+  incomingUpdatedAt: string | undefined,
+  options?: { adoptBabyProfile?: boolean; nowMs?: number }
+): { baby: BabyProfile; babyUpdatedAt?: string } {
+  let baseBaby = current;
+  let mergedBabyUpdatedAt = currentUpdatedAt;
+
+  if (options?.adoptBabyProfile === true) {
+    baseBaby = incoming;
+    mergedBabyUpdatedAt =
+      incomingUpdatedAt ?? currentUpdatedAt ?? new Date().toISOString();
+  } else if (options?.adoptBabyProfile === false) {
+    baseBaby = current;
+    mergedBabyUpdatedAt = currentUpdatedAt;
+  } else if (currentUpdatedAt && incomingUpdatedAt) {
+    const currMs = Date.parse(currentUpdatedAt);
+    const incMs = Date.parse(incomingUpdatedAt);
+    if (!Number.isNaN(incMs) && (Number.isNaN(currMs) || incMs > currMs)) {
+      baseBaby = incoming;
+      mergedBabyUpdatedAt = incomingUpdatedAt;
+    }
+  } else if (!currentUpdatedAt && incomingUpdatedAt) {
+    baseBaby = incoming;
+    mergedBabyUpdatedAt = incomingUpdatedAt;
+  }
+
+  const nowMs = options?.nowMs ?? Date.now();
+  const mergedSupplements = mergeSupplementsByDate(
+    current.supplementsByDate,
+    incoming.supplementsByDate,
+    nowMs
+  );
+  const mergedGrowthLogs = mergeGrowthLogs(
+    current.growthLogs,
+    incoming.growthLogs,
+    nowMs
+  );
+  const latestGrowthWeight = getLatestActiveWeightKg(mergedGrowthLogs);
+  const resolvedWeightKg = latestGrowthWeight ?? baseBaby.weightKg;
+
+  const baby: BabyProfile = {
+    name: baseBaby.name,
+    birthDate: baseBaby.birthDate,
+    ...(resolvedWeightKg !== undefined ? { weightKg: resolvedWeightKg } : {}),
+    feedingPreference: baseBaby.feedingPreference,
+    ...(mergedSupplements ? { supplementsByDate: mergedSupplements } : {}),
+    ...(mergedGrowthLogs ? { growthLogs: mergedGrowthLogs } : {}),
+  };
+
+  return { baby, babyUpdatedAt: mergedBabyUpdatedAt };
+}
+
 export function mergeWorkspacesById(
   current: FamilyWorkspace,
   incoming: FamilyWorkspace,
@@ -848,9 +1256,9 @@ export function mergeWorkspacesById(
     }
   }
 
-  const mergedActivities = Array.from(byId.values()).sort(
-    (a, b) => new Date(b.startAt).getTime() - new Date(a.startAt).getTime()
-  );
+  const mergedActivities = pruneExpiredTombstones(
+    Array.from(byId.values())
+  ).sort((a, b) => new Date(b.startAt).getTime() - new Date(a.startAt).getTime());
 
   // 1. Handover note LWW (supports clearing note across devices, including Phase 1 upgrades without handoverUpdatedAt)
   let mergedNote = current.handoverNote;
@@ -905,27 +1313,15 @@ export function mergeWorkspacesById(
     }
   }
 
-  // 3. Baby profile LWW (explicit adoptBabyProfile option overrides when provided)
-  let mergedBaby = current.baby;
-  let mergedBabyUpdatedAt = current.babyUpdatedAt;
-  if (options?.adoptBabyProfile === true) {
-    mergedBaby = incoming.baby;
-    mergedBabyUpdatedAt =
-      incoming.babyUpdatedAt ?? current.babyUpdatedAt ?? new Date().toISOString();
-  } else if (options?.adoptBabyProfile === false) {
-    mergedBaby = current.baby;
-    mergedBabyUpdatedAt = current.babyUpdatedAt;
-  } else if (current.babyUpdatedAt && incoming.babyUpdatedAt) {
-    const currMs = Date.parse(current.babyUpdatedAt);
-    const incMs = Date.parse(incoming.babyUpdatedAt);
-    if (!Number.isNaN(incMs) && (Number.isNaN(currMs) || incMs > currMs)) {
-      mergedBaby = incoming.baby;
-      mergedBabyUpdatedAt = incoming.babyUpdatedAt;
-    }
-  } else if (!current.babyUpdatedAt && incoming.babyUpdatedAt) {
-    mergedBaby = incoming.baby;
-    mergedBabyUpdatedAt = incoming.babyUpdatedAt;
-  }
+  // 3. Baby profile LWW + fine-grained supplementsByDate merge
+  const { baby: mergedBaby, babyUpdatedAt: mergedBabyUpdatedAt } =
+    mergeBabyProfiles(
+      current.baby,
+      current.babyUpdatedAt,
+      incoming.baby,
+      incoming.babyUpdatedAt,
+      { adoptBabyProfile: options?.adoptBabyProfile }
+    );
 
   return {
     familyCode: current.familyCode,

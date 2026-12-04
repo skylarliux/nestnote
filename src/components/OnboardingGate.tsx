@@ -10,6 +10,7 @@ import {
   Sparkles,
   Sun,
   UserCheck,
+  X,
 } from "lucide-react";
 import { ROLES } from "@/core/constants";
 import { t } from "@/core/i18n";
@@ -18,14 +19,22 @@ import {
   generateFamilyCode,
   isDemoCode,
   isValidFamilyPin,
+  loadLastFamilySession,
   normalizeFamilyCode,
+  saveLastFamilySession,
 } from "@/core/storage";
 import { isSupabaseConfigured } from "@/core/supabaseSync";
-import type { CaregiverRole, CaregiverSession, Locale } from "@/core/types";
+import type {
+  CaregiverRole,
+  CaregiverSession,
+  Locale,
+  NightModePref,
+} from "@/core/types";
 
 interface OnboardingGateProps {
   locale: Locale;
   nightMode: boolean;
+  nightPref?: NightModePref;
   initialCode?: string;
   onToggleLocale: () => void;
   onToggleNight: () => void;
@@ -35,6 +44,7 @@ interface OnboardingGateProps {
 export function OnboardingGate({
   locale,
   nightMode,
+  nightPref = "auto",
   initialCode,
   onToggleLocale,
   onToggleNight,
@@ -54,7 +64,16 @@ export function OnboardingGate({
   const [name, setName] = useState(locale === "zh" ? "妈妈" : "Mom");
   const [familyPin, setFamilyPin] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
+  const [lastFamily, setLastFamily] = useState<CaregiverSession | null>(() =>
+    loadLastFamilySession()
+  );
   const cloudConfigured = isSupabaseConfigured();
+
+  const showLastFamilyCard =
+    Boolean(lastFamily) &&
+    (!initialCode ||
+      normalizeFamilyCode(initialCode) ===
+        normalizeFamilyCode(lastFamily!.familyCode));
 
   const handleGenerate = () => {
     setCode(generateFamilyCode());
@@ -121,10 +140,28 @@ export function OnboardingGate({
           <button
             type="button"
             onClick={onToggleNight}
-            aria-label="Toggle night mode"
-            className="p-2 rounded-xl border border-border bg-surface text-ink transition-colors"
+            aria-label={
+              nightPref === "auto"
+                ? t(locale, "night.auto")
+                : nightPref === "on"
+                ? t(locale, "night.on")
+                : t(locale, "night.off")
+            }
+            title={
+              nightPref === "auto"
+                ? t(locale, "night.auto")
+                : nightPref === "on"
+                ? t(locale, "night.on")
+                : t(locale, "night.off")
+            }
+            className="relative p-2 rounded-xl border border-border bg-surface text-ink transition-colors"
           >
             {nightMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            {nightPref === "auto" && (
+              <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-feed text-white text-[9px] font-bold flex items-center justify-center leading-none">
+                A
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -181,6 +218,47 @@ export function OnboardingGate({
             onSubmit={handleEnterFamily}
             className="rounded-3xl p-5 border border-border bg-surface space-y-4"
           >
+            {showLastFamilyCard && lastFamily && (
+              <div className="rounded-2xl p-3 border border-feed/40 bg-feed-soft flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-medium text-ink-muted">
+                    {t(locale, "onboard.lastFamilyTitle")}
+                  </div>
+                  <div className="text-xs font-semibold text-ink truncate mt-0.5">
+                    <span className="tabular-nums font-bold text-feed">
+                      {lastFamily.familyCode}
+                    </span>
+                    <span className="text-ink-muted font-normal">
+                      {" "}
+                      ({lastFamily.caregiverName} ·{" "}
+                      {t(locale, `role.${lastFamily.caregiverRole}`)})
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onEnter(lastFamily)}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-feed text-white transition-opacity active:opacity-90"
+                  >
+                    {t(locale, "onboard.lastFamilyEnter")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      saveLastFamilySession(null);
+                      setLastFamily(null);
+                    }}
+                    aria-label={t(locale, "onboard.lastFamilyClear")}
+                    title={t(locale, "onboard.lastFamilyClear")}
+                    className="p-1.5 rounded-xl text-ink-muted hover:text-ink transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-medium text-ink-muted">

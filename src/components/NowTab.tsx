@@ -23,10 +23,12 @@ import type {
   ActivityEvent,
   BreastSide,
   CaregiverSession,
+  DailySupplementMap,
   FeedingMethod,
   HandoverNote,
   Locale,
   PredictionItem,
+  SupplementKey,
   WakeReason,
 } from "@/core/types";
 
@@ -41,9 +43,11 @@ interface NowTabProps {
   lastBreastSide?: BreastSide;
   feedingPreference?: FeedingMethod;
   activeTimer: ActiveTimer | null;
+  todaySupplements?: DailySupplementMap;
   onAddActivity: (event: ActivityEvent) => void;
   onSetTimer: (timer: ActiveTimer | null) => void;
   onSaveHandoverNote: (text: string) => void;
+  onToggleSupplement?: (key: SupplementKey) => void;
   onToast: (msg: string) => void;
 }
 
@@ -58,9 +62,11 @@ export function NowTab({
   lastBreastSide,
   feedingPreference,
   activeTimer,
+  todaySupplements,
   onAddActivity,
   onSetTimer,
   onSaveHandoverNote,
+  onToggleSupplement,
   onToast,
 }: NowTabProps) {
   const [panel, setPanel] = useState<"feeding" | "diaper" | "sleep">("feeding");
@@ -155,7 +161,9 @@ export function NowTab({
         nextNap={nextNap}
         lastBreastSide={lastBreastSide}
         activeTimer={activeTimer}
+        todaySupplements={todaySupplements}
         onSaveHandoverNote={onSaveHandoverNote}
+        onToggleSupplement={onToggleSupplement}
       />
 
       <section className="rounded-3xl p-4 border border-border bg-surface space-y-3.5">
