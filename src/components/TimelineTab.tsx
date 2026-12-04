@@ -70,7 +70,10 @@ export function TimelineTab({
 
   const formatTimeSpan = (act: ActivityEvent): string => {
     const start = formatClock(act.startAt);
-    if (act.type === "sleep" && act.endAt && act.endAt !== act.startAt) {
+    const hasDurationRange =
+      act.type === "sleep" ||
+      (act.type === "feeding" && act.feeding?.method === "breast");
+    if (hasDurationRange && act.endAt && act.endAt !== act.startAt) {
       const end = formatClock(act.endAt);
       if (end !== start) {
         return `${start}–${end}`;

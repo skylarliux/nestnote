@@ -8,6 +8,8 @@ import {
   Cloud,
   CloudOff,
   Download,
+  Eye,
+  EyeOff,
   FileDown,
   FileUp,
   KeyRound,
@@ -18,6 +20,7 @@ import {
   Share2,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   X,
 } from "lucide-react";
 import { getActiveActivities, getLatestActivities } from "@/core/activity";
@@ -63,6 +66,7 @@ interface FamilyTabProps {
   session: CaregiverSession;
   workspace: FamilyWorkspace;
   summary: HealthSummary;
+  isFirstTimeSetup?: boolean;
   syncStatus?: SyncStatus;
   syncError?: SyncErrorCode;
   pendingCount?: number;
@@ -85,6 +89,7 @@ export function FamilyTab({
   session,
   workspace,
   summary,
+  isFirstTimeSetup = false,
   syncStatus = "local",
   syncError = null,
   pendingCount = 0,
@@ -118,6 +123,8 @@ export function FamilyTab({
   const [adoptProfile, setAdoptProfile] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [pinDraft, setPinDraft] = useState("");
+  const [showPinInput, setShowPinInput] = useState(false);
+  const [showSavedPin, setShowSavedPin] = useState(false);
   const [pinValidationError, setPinValidationError] = useState<string | null>(null);
   const [editingPin, setEditingPin] = useState(false);
   const [connectingCloud, setConnectingCloud] = useState(false);
@@ -476,6 +483,7 @@ export function FamilyTab({
       setConnectingCloud(false);
       if (res.ok) {
         setPinDraft("");
+        setShowPinInput(false);
         setEditingPin(false);
         onToast(t(locale, "sync.pinUpdatedToast"));
       }
@@ -489,6 +497,7 @@ export function FamilyTab({
     setConnectingCloud(false);
     if (res.ok) {
       setPinDraft("");
+      setShowPinInput(false);
       setEditingPin(false);
       onToast(t(locale, "sync.connectedToast"));
     }
@@ -504,8 +513,292 @@ export function FamilyTab({
 
   return (
     <div className="space-y-4 pb-6">
-      {/* 1. Shift Handover Summary FIRST (top of page for quick handover) */}
-      <section className="rounded-3xl p-4 border border-feed bg-surface space-y-3">
+      {/* First-Time Baby Profile Setup Welcome Banner */}
+      {isFirstTimeSetup && (
+        <div className="rounded-2xl p-3.5 border border-feed bg-feed-soft flex items-start gap-2.5">
+          <Sparkles className="w-4 h-4 text-feed shrink-0 mt-0.5" />
+          <div className="space-y-0.5 min-w-0">
+            <div className="text-xs font-bold text-feed">
+              {t(locale, "family.setupBannerTitle")}
+            </div>
+            <p className="text-[11px] leading-relaxed text-ink-muted">
+              {t(locale, "family.setupBannerDesc")}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Section Header: Family, Baby & Caregiver */}
+      <div className="text-[11px] font-semibold tracking-wide text-ink-muted px-1">
+        {t(locale, "family.sectionProfile")}
+      </div>
+
+      {/* 1. Baby Profile Editor (Top of Family Profile tab for easy setup & editing) */}
+      <form
+        onSubmit={handleSaveProfile}
+        className={`rounded-3xl p-4 border bg-surface space-y-3 ${
+          isFirstTimeSetup ? "border-feed" : "border-border"
+        }`}
+      >
+        <div className="flex items-center justify-between">
+          <div className="text-sm font-bold">
+            {t(locale, "family.babyProfile")}
+          </div>
+          {isProfileDirty && (
+            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-diaper-soft text-diaper">
+              {t(locale, "family.unsavedHint")}
+            </span>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="space-y-1">
+            <label className="text-[11px] text-ink-muted">
+              {t(locale, "family.babyName")}
+            </label>
+            <input
+              type="text"
+              value={babyName}
+              onChange={(e) => setBabyName(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-border bg-bg text-xs outline-none"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[11px] text-ink-muted">
+              {t(locale, "family.weight")}
+            </label>
+            <input
+              type="number"
+              step="0.1"
+              value={weightKg}
+              onChange={(e) => setWeightKg(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-border bg-bg text-xs tabular-nums outline-none"
+            />
+          </div>
+        </div>
+        <div className="space-y-1">
+          <label className="text-[11px] text-ink-muted">
+            {t(locale, "family.birthDate")}
+          </label>
+          <input
+            type="date"
+            value={birthDate}
+            onChange={(e) => setBirthDate(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl border border-border bg-bg text-xs tabular-nums outline-none"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label className="text-[11px] text-ink-muted">
+            {t(locale, "family.feedingPreference")}
+          </label>
+          <div className="grid grid-cols-3 gap-2">
+            {(["breast", "formula", "mixed"] as const).map((pref) => {
+              const active = feedingPreference === pref;
+              return (
+                <button
+                  key={pref}
+                  type="button"
+                  onClick={() => setFeedingPreference(pref)}
+                  className={`py-2 rounded-xl text-xs font-medium border ${
+                    active
+                      ? "bg-feed border-feed text-white"
+                      : "bg-bg border-border text-ink"
+                  }`}
+                >
+                  {t(locale, `log.${pref}`)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        {isDemo && confirmResetDemo && (
+          <div className="rounded-xl p-2.5 border border-caution bg-caution-soft text-[11px] text-caution leading-relaxed">
+            {t(locale, "family.resetDemoConfirm")}
+          </div>
+        )}
+        <div className="flex items-center justify-between gap-2 pt-1">
+          {isDemo ? (
+            confirmResetDemo ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onResetDemo();
+                    setConfirmResetDemo(false);
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-caution text-white"
+                >
+                  {t(locale, "family.confirmResetBtn")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetDemo(false)}
+                  className="px-2 py-1.5 rounded-xl text-xs font-medium text-ink-muted"
+                >
+                  {t(locale, "log.cancel")}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmResetDemo(true)}
+                className="text-xs font-medium flex items-center gap-1 text-ink-muted"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                {t(locale, "family.resetDemo")}
+              </button>
+            )
+          ) : (
+            <span />
+          )}
+          <button
+            type="submit"
+            className={`px-4 py-2 rounded-xl text-xs font-semibold bg-feed text-white ${
+              isFirstTimeSetup ? "w-full py-3 text-sm" : ""
+            }`}
+          >
+            {t(
+              locale,
+              isFirstTimeSetup ? "family.saveAndStart" : "family.saveProfile"
+            )}
+          </button>
+        </div>
+      </form>
+
+      {/* 2. Switch Caregiver Role & Display Name */}
+      <section className="rounded-2xl p-4 border border-border bg-surface space-y-3">
+        <div className="text-xs font-semibold">
+          {t(locale, "family.switchRole")}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {ROLES.map((r) => {
+            const active = session.caregiverRole === r;
+            return (
+              <button
+                key={r}
+                type="button"
+                onClick={() => {
+                  const defaultNames = new Set<string>([
+                    "妈妈",
+                    "李阿姨",
+                    "Nurse Li",
+                    ...ROLES.flatMap((role) => [
+                      t("zh", `role.${role}`),
+                      t("en", `role.${role}`),
+                    ]),
+                  ]);
+                  const trimmed = caregiverNameDraft.trim();
+                  const nextName =
+                    !trimmed || defaultNames.has(trimmed)
+                      ? r === "nanny" && locale === "zh"
+                        ? "李阿姨"
+                        : t(locale, `role.${r}`)
+                      : trimmed;
+                  setCaregiverNameDraft(nextName);
+                  onUpdateSession({
+                    ...session,
+                    caregiverRole: r,
+                    caregiverName: nextName,
+                  });
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-medium border ${
+                  active
+                    ? "bg-feed border-feed text-white"
+                    : "bg-bg border-border text-ink"
+                }`}
+              >
+                {t(locale, `role.${r}`)}
+              </button>
+            );
+          })}
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const nextName =
+              caregiverNameDraft.trim() ||
+              t(locale, `role.${session.caregiverRole}`);
+            setCaregiverNameDraft(nextName);
+            onUpdateSession({ ...session, caregiverName: nextName });
+            onToast(t(locale, "family.caregiverSaved"));
+          }}
+          className="flex items-center gap-2 pt-1"
+        >
+          <input
+            type="text"
+            value={caregiverNameDraft}
+            onChange={(e) => setCaregiverNameDraft(e.target.value)}
+            placeholder={t(locale, "family.caregiverNamePlaceholder")}
+            aria-label={t(locale, "family.caregiverName")}
+            className="flex-1 px-3 py-2 rounded-xl border border-border bg-bg text-ink text-xs outline-none min-w-0"
+          />
+          <button
+            type="submit"
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold shrink-0 bg-feed text-white"
+          >
+            {t(locale, "family.saveCaregiver")}
+          </button>
+        </form>
+      </section>
+
+      {/* 3. Local Family Profile Code Card */}
+      <section className="rounded-2xl p-4 border border-border bg-surface space-y-2.5">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-medium flex items-center gap-1.5 text-feed">
+            <KeyRound className="w-3.5 h-3.5" />
+            {t(locale, "family.codeCard")}
+          </span>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="text-xs font-medium flex items-center gap-1 text-ink-muted"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            {t(locale, "family.logout")}
+          </button>
+        </div>
+
+        <div className="text-2xl font-bold tracking-widest tabular-nums">
+          {workspace.familyCode}
+        </div>
+        <p className="text-[11px] leading-relaxed text-ink-muted">
+          {t(locale, isCloudActive ? "family.codeHintCloud" : "family.codeHint")}
+        </p>
+
+        <div className="grid grid-cols-2 gap-2 pt-1">
+          <button
+            type="button"
+            onClick={() => copyText("code", workspace.familyCode)}
+            className="py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border border-border bg-bg text-ink"
+          >
+            {copiedId === "code" ? (
+              <Check className="w-3.5 h-3.5" />
+            ) : (
+              <ClipboardCopy className="w-3.5 h-3.5" />
+            )}
+            {t(locale, "family.copyCode")}
+          </button>
+          <button
+            type="button"
+            onClick={() => copyText("link", inviteUrl)}
+            className="py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border border-border bg-bg text-ink"
+          >
+            {copiedId === "link" ? (
+              <Check className="w-3.5 h-3.5" />
+            ) : (
+              <Link2 className="w-3.5 h-3.5" />
+            )}
+            {t(locale, "family.copyLink")}
+          </button>
+        </div>
+      </section>
+
+      {/* Section Header: Handover Sharing & Sync */}
+      <div className="text-[11px] font-semibold tracking-wide text-ink-muted px-1 pt-2">
+        {t(locale, "family.sectionShareSync")}
+      </div>
+
+      {/* 4. Shift Handover Summary */}
+      <section className="rounded-3xl p-4 border border-border bg-surface space-y-3">
         <div>
           <div className="text-sm font-bold">
             {t(locale, "family.handoverTitle")}
@@ -531,7 +824,7 @@ export function FamilyTab({
         </button>
       </section>
 
-      {/* 1.5. Phase 2 Realtime Cloud Sync Card (only when Supabase configured & non-demo) */}
+      {/* 5. Phase 2 Realtime Cloud Sync Card (only when Supabase configured & non-demo) */}
       {cloudConfigured && !isDemo && (
         <section className="rounded-2xl p-4 border border-border bg-surface space-y-3">
           <div className="flex items-center justify-between gap-2">
@@ -583,7 +876,7 @@ export function FamilyTab({
               <div className="relative flex-1 min-w-0">
                 <Lock className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
                 <input
-                  type="password"
+                  type={showPinInput ? "text" : "password"}
                   autoComplete="off"
                   maxLength={24}
                   value={pinDraft}
@@ -597,8 +890,27 @@ export function FamilyTab({
                       ? "sync.newPinPlaceholder"
                       : "sync.pinPlaceholder"
                   )}
-                  className="w-full pl-8 pr-3 py-2 rounded-xl border border-border bg-bg text-ink text-xs tracking-widest tabular-nums outline-none"
+                  className="w-full pl-8 pr-9 py-2 rounded-xl border border-border bg-bg text-ink text-xs tracking-widest tabular-nums outline-none"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPinInput((v) => !v)}
+                  aria-label={t(
+                    locale,
+                    showPinInput ? "sync.hidePin" : "sync.showPin"
+                  )}
+                  title={t(
+                    locale,
+                    showPinInput ? "sync.hidePin" : "sync.showPin"
+                  )}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg text-ink-muted hover:text-ink transition-colors"
+                >
+                  {showPinInput ? (
+                    <EyeOff className="w-3.5 h-3.5" />
+                  ) : (
+                    <Eye className="w-3.5 h-3.5" />
+                  )}
+                </button>
               </div>
               <button
                 type="submit"
@@ -617,6 +929,7 @@ export function FamilyTab({
                   onClick={() => {
                     setEditingPin(false);
                     setPinDraft("");
+                    setShowPinInput(false);
                     setPinValidationError(null);
                   }}
                   className="p-2 rounded-xl text-ink-muted"
@@ -627,44 +940,84 @@ export function FamilyTab({
               )}
             </form>
           ) : (
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setEditingPin(true)}
-                  className="text-xs font-medium text-ink-muted underline decoration-dotted underline-offset-2"
-                >
-                  {t(locale, "sync.changePinBtn")}
-                </button>
-                {onDisconnectCloud && (
+            <div className="space-y-2.5">
+              {session.familyPin && (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-border bg-bg text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Lock className="w-3.5 h-3.5 text-ink-muted shrink-0" />
+                    <span className="text-ink-muted shrink-0">
+                      {t(locale, "sync.currentPinLabel")}
+                    </span>
+                    <span className="font-semibold tracking-widest tabular-nums text-ink truncate">
+                      {showSavedPin ? session.familyPin : "••••••"}
+                    </span>
+                  </div>
                   <button
                     type="button"
-                    onClick={onDisconnectCloud}
+                    onClick={() => setShowSavedPin((v) => !v)}
+                    aria-label={t(
+                      locale,
+                      showSavedPin ? "sync.hidePin" : "sync.showPin"
+                    )}
+                    title={t(
+                      locale,
+                      showSavedPin ? "sync.hidePin" : "sync.showPin"
+                    )}
+                    className="p-1 rounded-lg text-ink-muted hover:text-ink transition-colors shrink-0"
+                  >
+                    {showSavedPin ? (
+                      <EyeOff className="w-3.5 h-3.5" />
+                    ) : (
+                      <Eye className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingPin(true);
+                      setShowSavedPin(false);
+                    }}
                     className="text-xs font-medium text-ink-muted underline decoration-dotted underline-offset-2"
                   >
-                    {t(locale, "sync.disconnectBtn")}
+                    {t(locale, "sync.changePinBtn")}
                   </button>
-                )}
+                  {onDisconnectCloud && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSavedPin(false);
+                        onDisconnectCloud();
+                      }}
+                      className="text-xs font-medium text-ink-muted underline decoration-dotted underline-offset-2"
+                    >
+                      {t(locale, "sync.disconnectBtn")}
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSyncNow?.()}
+                  disabled={syncStatus === "syncing"}
+                  className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-border bg-bg text-ink flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 text-feed ${
+                      syncStatus === "syncing" ? "animate-spin" : ""
+                    }`}
+                  />
+                  {t(locale, "sync.nowBtn")}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => onSyncNow?.()}
-                disabled={syncStatus === "syncing"}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-border bg-bg text-ink flex items-center gap-1.5 disabled:opacity-60"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 text-feed ${
-                    syncStatus === "syncing" ? "animate-spin" : ""
-                  }`}
-                />
-                {t(locale, "sync.nowBtn")}
-              </button>
             </div>
           )}
         </section>
       )}
 
-      {/* 2. Lossless Cross-Device Snapshot Sync (Backup + Preview + Merge by ID) */}
+      {/* 6. Lossless Cross-Device Snapshot Sync (Backup + Preview + Merge by ID) */}
       <section className="rounded-2xl p-4 border border-border bg-surface space-y-3">
         <div>
           <div className="text-xs font-semibold flex items-center gap-1.5">
@@ -798,259 +1151,7 @@ export function FamilyTab({
         )}
       </section>
 
-      {/* 3. Switch Caregiver Role & Display Name */}
-      <section className="rounded-2xl p-4 border border-border bg-surface space-y-3">
-        <div className="text-xs font-semibold">
-          {t(locale, "family.switchRole")}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {ROLES.map((r) => {
-            const active = session.caregiverRole === r;
-            return (
-              <button
-                key={r}
-                type="button"
-                onClick={() => {
-                  const defaultNames = new Set<string>([
-                    "妈妈",
-                    "李阿姨",
-                    "Nurse Li",
-                    ...ROLES.flatMap((role) => [
-                      t("zh", `role.${role}`),
-                      t("en", `role.${role}`),
-                    ]),
-                  ]);
-                  const trimmed = caregiverNameDraft.trim();
-                  const nextName =
-                    !trimmed || defaultNames.has(trimmed)
-                      ? r === "nanny" && locale === "zh"
-                        ? "李阿姨"
-                        : t(locale, `role.${r}`)
-                      : trimmed;
-                  setCaregiverNameDraft(nextName);
-                  onUpdateSession({
-                    ...session,
-                    caregiverRole: r,
-                    caregiverName: nextName,
-                  });
-                }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium border ${
-                  active
-                    ? "bg-feed border-feed text-white"
-                    : "bg-bg border-border text-ink"
-                }`}
-              >
-                {t(locale, `role.${r}`)}
-              </button>
-            );
-          })}
-        </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const nextName =
-              caregiverNameDraft.trim() ||
-              t(locale, `role.${session.caregiverRole}`);
-            setCaregiverNameDraft(nextName);
-            onUpdateSession({ ...session, caregiverName: nextName });
-            onToast(t(locale, "family.caregiverSaved"));
-          }}
-          className="flex items-center gap-2 pt-1"
-        >
-          <input
-            type="text"
-            value={caregiverNameDraft}
-            onChange={(e) => setCaregiverNameDraft(e.target.value)}
-            placeholder={t(locale, "family.caregiverNamePlaceholder")}
-            aria-label={t(locale, "family.caregiverName")}
-            className="flex-1 px-3 py-2 rounded-xl border border-border bg-bg text-ink text-xs outline-none min-w-0"
-          />
-          <button
-            type="submit"
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold shrink-0 bg-feed text-white"
-          >
-            {t(locale, "family.saveCaregiver")}
-          </button>
-        </form>
-      </section>
-
-      {/* 4. Local Family Profile Code Card */}
-      <section className="rounded-2xl p-4 border border-border bg-surface space-y-2.5">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-medium flex items-center gap-1.5 text-feed">
-            <KeyRound className="w-3.5 h-3.5" />
-            {t(locale, "family.codeCard")}
-          </span>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="text-xs font-medium flex items-center gap-1 text-ink-muted"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            {t(locale, "family.logout")}
-          </button>
-        </div>
-
-        <div className="text-2xl font-bold tracking-widest tabular-nums">
-          {workspace.familyCode}
-        </div>
-        <p className="text-[11px] leading-relaxed text-ink-muted">
-          {t(locale, isCloudActive ? "family.codeHintCloud" : "family.codeHint")}
-        </p>
-
-        <div className="grid grid-cols-2 gap-2 pt-1">
-          <button
-            type="button"
-            onClick={() => copyText("code", workspace.familyCode)}
-            className="py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border border-border bg-bg text-ink"
-          >
-            {copiedId === "code" ? (
-              <Check className="w-3.5 h-3.5" />
-            ) : (
-              <ClipboardCopy className="w-3.5 h-3.5" />
-            )}
-            {t(locale, "family.copyCode")}
-          </button>
-          <button
-            type="button"
-            onClick={() => copyText("link", inviteUrl)}
-            className="py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border border-border bg-bg text-ink"
-          >
-            {copiedId === "link" ? (
-              <Check className="w-3.5 h-3.5" />
-            ) : (
-              <Link2 className="w-3.5 h-3.5" />
-            )}
-            {t(locale, "family.copyLink")}
-          </button>
-        </div>
-      </section>
-
-      {/* 5. Baby Profile Editor (Reset Demo ONLY visible on demo codes) */}
-      <form
-        onSubmit={handleSaveProfile}
-        className="rounded-2xl p-4 border border-border bg-surface space-y-3"
-      >
-        <div className="flex items-center justify-between">
-          <div className="text-xs font-semibold">
-            {t(locale, "family.babyProfile")}
-          </div>
-          {isProfileDirty && (
-            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-diaper-soft text-diaper">
-              {t(locale, "family.unsavedHint")}
-            </span>
-          )}
-        </div>
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="space-y-1">
-            <label className="text-[11px] text-ink-muted">
-              {t(locale, "family.babyName")}
-            </label>
-            <input
-              type="text"
-              value={babyName}
-              onChange={(e) => setBabyName(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-border bg-bg text-xs outline-none"
-            />
-          </div>
-          <div className="space-y-1">
-            <label className="text-[11px] text-ink-muted">
-              {t(locale, "family.weight")}
-            </label>
-            <input
-              type="number"
-              step="0.1"
-              value={weightKg}
-              onChange={(e) => setWeightKg(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-border bg-bg text-xs tabular-nums outline-none"
-            />
-          </div>
-        </div>
-        <div className="space-y-1">
-          <label className="text-[11px] text-ink-muted">
-            {t(locale, "family.birthDate")}
-          </label>
-          <input
-            type="date"
-            value={birthDate}
-            onChange={(e) => setBirthDate(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl border border-border bg-bg text-xs tabular-nums outline-none"
-          />
-        </div>
-        <div className="space-y-1.5">
-          <label className="text-[11px] text-ink-muted">
-            {t(locale, "family.feedingPreference")}
-          </label>
-          <div className="grid grid-cols-3 gap-2">
-            {(["breast", "formula", "mixed"] as const).map((pref) => {
-              const active = feedingPreference === pref;
-              return (
-                <button
-                  key={pref}
-                  type="button"
-                  onClick={() => setFeedingPreference(pref)}
-                  className={`py-2 rounded-xl text-xs font-medium border ${
-                    active
-                      ? "bg-feed border-feed text-white"
-                      : "bg-bg border-border text-ink"
-                  }`}
-                >
-                  {t(locale, `log.${pref}`)}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-        {isDemo && confirmResetDemo && (
-          <div className="rounded-xl p-2.5 border border-caution bg-caution-soft text-[11px] text-caution leading-relaxed">
-            {t(locale, "family.resetDemoConfirm")}
-          </div>
-        )}
-        <div className="flex items-center justify-between gap-2 pt-1">
-          {isDemo ? (
-            confirmResetDemo ? (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onResetDemo();
-                    setConfirmResetDemo(false);
-                  }}
-                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-caution text-white"
-                >
-                  {t(locale, "family.confirmResetBtn")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmResetDemo(false)}
-                  className="px-2 py-1.5 rounded-xl text-xs font-medium text-ink-muted"
-                >
-                  {t(locale, "log.cancel")}
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmResetDemo(true)}
-                className="text-xs font-medium flex items-center gap-1 text-ink-muted"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                {t(locale, "family.resetDemo")}
-              </button>
-            )
-          ) : (
-            <span />
-          )}
-          <button
-            type="submit"
-            className="px-4 py-2 rounded-xl text-xs font-semibold bg-feed text-white"
-          >
-            {t(locale, "family.saveProfile")}
-          </button>
-        </div>
-      </form>
-
-      {/* 6. Restrained Offline PWA Install Guide */}
+      {/* 7. Restrained Offline PWA Install Guide */}
       {!pwaDismissed && (canInstallPrompt || showIosGuide) && (
         <section className="rounded-2xl p-4 border border-border bg-surface space-y-2.5">
           <div className="flex items-start justify-between gap-2">

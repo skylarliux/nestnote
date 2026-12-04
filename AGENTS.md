@@ -6,16 +6,17 @@
 
 ## 一、 产品交互极简红线（绝对禁止违背）
 
-1. **喂奶记录（亲喂 & 瓶喂）严禁引入任何计时器或时长胶囊**
+1. **瓶喂保持极简单时间点；母乳亲喂保持轻量「开始 -> 结束」起止记录**
    - 保护文件：`src/components/now/FeedingPanel.tsx`
-   - 亲喂与瓶喂**只记录开始时间 `startAt`**（不记录结束时间 `endAt`，不提供“开始计时/结束计时”按钮，亲喂不添加 `10m/15m` 等时长预设胶囊）。
+   - 瓶喂/配方奶**只记录开始时间 `startAt`**（不记录结束时间 `endAt`，不提供计时器）。
+   - 母乳亲喂支持轻量「开始母乳亲喂 -> 结束喂奶 · 保存」（复用 `activeTimer = { type: "breast", startedAt, side }`）及手动补记起止时间，按起止时间自动计算并保存时长 `durationMin`；严禁弹出全屏滴答读秒秒表，不添加 `10m/15m` 等时长预设胶囊。
    - 喂奶间隔预测统一按 **Start-to-Start**（上顿 `startAt` 到下顿 `startAt`）计算。
 2. **手动时间选择器保持纯滚轮直选**
    - 保护文件：`src/components/InlineTimePicker.tsx`
    - 严禁在滚轮旁添加 `刚刚 / -5m / -10m / -15m` 等快捷偏移胶囊按钮或折叠开关，保持直接拨动滚轮调整时间。
-3. **睡眠记录保持轻量「点入睡 -> 点醒来」**
-   - 保护文件：`src/components/now/SleepPanel.tsx`、`src/components/now/ActiveTimerBanner.tsx`
-   - 仅通过 `activeTimer = { type: "sleep", startedAt }` 记录入睡时间点，严禁弹出全屏滴答读秒的秒表界面；`ActiveTimer.type` 仅允许 `"sleep"`。
+3. **进行中状态（睡眠与母乳亲喂）保持轻量起止打卡，严禁全屏读秒秒表**
+   - 保护文件：`src/components/now/SleepPanel.tsx`、`src/components/now/FeedingPanel.tsx`、`src/components/now/ActiveTimerBanner.tsx`
+   - 仅通过 `activeTimer = { type: "sleep" | "breast", startedAt, side? }` 记录开始时间点，严禁弹出全屏滴答读秒的秒表界面；`ActiveTimer.type` 仅允许 `"sleep"` 与 `"breast"`。
 4. **0ms 本地乐观写入原则**
    - 任何新增/修改/删除记录操作必须立即同步写入 `localStorage` 并更新 React 状态，**严禁 `await` 网络请求阻塞 UI 交互**。
 

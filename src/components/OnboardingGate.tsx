@@ -2,6 +2,8 @@
 
 import React, { useState } from "react";
 import {
+  Eye,
+  EyeOff,
   Home,
   KeyRound,
   Languages,
@@ -64,6 +66,7 @@ export function OnboardingGate({
   const [role, setRole] = useState<CaregiverRole>("mom");
   const [name, setName] = useState(locale === "zh" ? "妈妈" : "Mom");
   const [familyPin, setFamilyPin] = useState("");
+  const [showPin, setShowPin] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [pinError, setPinError] = useState<string | null>(null);
   const [lastFamily, setLastFamily] = useState<CaregiverSession | null>(() =>
@@ -312,7 +315,7 @@ export function OnboardingGate({
                 <div className="relative">
                   <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted" />
                   <input
-                    type="password"
+                    type={showPin ? "text" : "password"}
                     autoComplete="off"
                     maxLength={24}
                     value={familyPin}
@@ -321,8 +324,21 @@ export function OnboardingGate({
                       if (pinError) setPinError(null);
                     }}
                     placeholder={t(locale, "onboard.pinPlaceholder")}
-                    className="w-full pl-10 pr-4 py-2.5 rounded-2xl border border-border bg-bg text-ink text-sm tracking-widest tabular-nums outline-none"
+                    className="w-full pl-10 pr-10 py-2.5 rounded-2xl border border-border bg-bg text-ink text-sm tracking-widest tabular-nums outline-none"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPin((v) => !v)}
+                    aria-label={t(locale, showPin ? "sync.hidePin" : "sync.showPin")}
+                    title={t(locale, showPin ? "sync.hidePin" : "sync.showPin")}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-ink-muted hover:text-ink transition-colors"
+                  >
+                    {showPin ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
                 </div>
                 {pinError && (
                   <p className="text-[11px] leading-relaxed text-caution">

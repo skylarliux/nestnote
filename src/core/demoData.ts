@@ -30,16 +30,23 @@ export function buildDemoWorkspace(familyCode: string): FamilyWorkspace {
     const isNanny = idx % 3 !== 0;
     const isBreast = idx % 4 === 0;
     const ml = 110 + ((idx * 17) % 35);
+    const breastDurationMin = 14 + ((idx * 3) % 9);
+    const startAt = hoursAgo(h);
+    const endAt = isBreast
+      ? new Date(new Date(startAt).getTime() + breastDurationMin * 60_000).toISOString()
+      : undefined;
     activities.push({
       id: `demo-feed-${seq++}`,
       type: "feeding",
-      startAt: hoursAgo(h),
+      startAt,
+      ...(endAt ? { endAt } : {}),
       caregiverName: isNanny ? "李阿姨" : "妈妈",
       caregiverRole: isNanny ? "nanny" : "mom",
       feeding: isBreast
         ? {
             method: "breast",
             side: idx % 8 === 0 ? "left" : "right",
+            durationMin: breastDurationMin,
           }
         : {
             method: "bottle",

@@ -63,6 +63,14 @@ import type {
 
 type TabId = "now" | "timeline" | "health" | "family";
 
+function isWorkspaceUnconfigured(ws: FamilyWorkspace): boolean {
+  return (
+    !isDemoCode(ws.familyCode) &&
+    !ws.babyUpdatedAt &&
+    getActiveActivities(ws.activities).length === 0
+  );
+}
+
 export default function HomePage() {
   const [hydrated, setHydrated] = useState(false);
   const [locale, setLocale] = useState<Locale>("zh");
@@ -73,6 +81,7 @@ export default function HomePage() {
   const [workspace, setWorkspace] = useState<FamilyWorkspace | null>(null);
   const [urlCode, setUrlCode] = useState<string | undefined>(undefined);
   const [activeTab, setActiveTab] = useState<TabId>("now");
+  const [needsProfileSetup, setNeedsProfileSetup] = useState(false);
   const [healthRange, setHealthRange] = useState<HealthDateRange>(() =>
     createDefaultHealthRange()
   );
@@ -102,7 +111,12 @@ export default function HomePage() {
     setLastFamilySession(loadLastFamilySession());
     if (savedSession) {
       setSession(savedSession);
-      setWorkspace(cloudStorage.loadWorkspace(savedSession.familyCode));
+      const ws = cloudStorage.loadWorkspace(savedSession.familyCode);
+      setWorkspace(ws);
+      if (isWorkspaceUnconfigured(ws)) {
+        setNeedsProfileSetup(true);
+        setActiveTab("family");
+      }
       setPendingCount(cloudStorage.getPendingCount?.(savedSession.familyCode) ?? 0);
     }
     setSyncStatus(cloudStorage.getSyncStatus());
@@ -123,6 +137,9 @@ export default function HomePage() {
     const unsubWorkspace = familyCode
       ? cloudStorage.subscribeWorkspace?.(familyCode, (remoteWs) => {
           setWorkspace(remoteWs);
+          if (!isWorkspaceUnconfigured(remoteWs)) {
+            setNeedsProfileSetup(false);
+          }
           setPendingCount(cloudStorage.getPendingCount?.(familyCode) ?? 0);
         })
       : undefined;
@@ -233,8 +250,11 @@ export default function HomePage() {
     saveSession(nextSession);
     setSession(nextSession);
     setLastFamilySession(loadLastFamilySession());
-    setActiveTab("now");
-    setWorkspace(cloudStorage.loadWorkspace(nextSession.familyCode));
+    const ws = cloudStorage.loadWorkspace(nextSession.familyCode);
+    setWorkspace(ws);
+    const firstTime = isWorkspaceUnconfigured(ws);
+    setNeedsProfileSetup(firstTime);
+    setActiveTab(firstTime ? "family" : "now");
     setPendingCount(cloudStorage.getPendingCount?.(nextSession.familyCode) ?? 0);
   };
 
@@ -337,6 +357,10 @@ export default function HomePage() {
     }
     const nowIso = new Date().toISOString();
     updateWorkspace((prev) => ({ ...prev, baby, babyUpdatedAt: nowIso }));
+    if (needsProfileSetup) {
+      setNeedsProfileSetup(false);
+      setActiveTab("now");
+    }
   };
 
   const handleToggleSupplement = (key: SupplementKey) => {
@@ -419,6 +443,7 @@ export default function HomePage() {
     setSession(null);
     setWorkspace(null);
     setActiveTab("now");
+    setNeedsProfileSetup(false);
     setLastFamilySession(loadLastFamilySession());
     setPendingCount(0);
     setSyncError(null);
@@ -760,6 +785,7 @@ export default function HomePage() {
             session={session}
             workspace={workspace}
             summary={healthSummary}
+            isFirstTimeSetup={needsProfileSetup}
             syncStatus={syncStatus}
             syncError={syncError}
             pendingCount={pendingCount}

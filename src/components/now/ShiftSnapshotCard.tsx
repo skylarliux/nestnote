@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Check, MessageSquareText, X } from "lucide-react";
 import { getLatestActivities } from "@/core/activity";
 import { t, type TranslationKey } from "@/core/i18n";
-import { formatClock } from "@/core/time";
+import { diffMinutes, formatClock } from "@/core/time";
 import type {
   ActiveTimer,
   ActivityEvent,
@@ -57,19 +57,32 @@ export function ShiftSnapshotCard({
     [activities]
   );
 
-  const lastFeedValue = latest.feed
-    ? latest.feed.feeding?.method === "breast"
-      ? `${t(
-          locale,
-          `log.side.${latest.feed.feeding.side ?? "both"}` as TranslationKey
-        )}${
-          latest.feed.feeding.durationMin
-            ? ` ${latest.feed.feeding.durationMin}m`
-            : ""
-        }`
-      : `${latest.feed.feeding?.amountMl ?? 0}ml`
-    : t(locale, "now.noneYet");
-  const lastFeedTime = latest.feed ? formatClock(latest.feed.startAt) : "";
+  const lastFeedBreastMins =
+    latest.feed?.feeding?.method === "breast"
+      ? latest.feed.endAt
+        ? Math.max(1, diffMinutes(latest.feed.startAt, latest.feed.endAt))
+        : latest.feed.feeding.durationMin
+      : undefined;
+
+  const lastFeedValue =
+    activeTimer?.type === "breast"
+      ? t(locale, "now.breastfeedingSince", {
+          time: formatClock(activeTimer.startedAt),
+        })
+      : latest.feed
+      ? latest.feed.feeding?.method === "breast"
+        ? `${t(
+            locale,
+            `log.side.${latest.feed.feeding.side ?? "both"}` as TranslationKey
+          )}${lastFeedBreastMins ? ` ${lastFeedBreastMins}m` : ""}`
+        : `${latest.feed.feeding?.amountMl ?? 0}ml`
+      : t(locale, "now.noneYet");
+  const lastFeedTime =
+    activeTimer?.type === "breast"
+      ? ""
+      : latest.feed
+      ? formatClock(latest.feed.startAt)
+      : "";
 
   const lastDiaperValue = latest.diaper?.diaper
     ? t(locale, `log.diaper.${latest.diaper.diaper.kind}` as TranslationKey)

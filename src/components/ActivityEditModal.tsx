@@ -9,6 +9,7 @@ import {
   diffMinutes,
   formatClock,
   formatDurationMinutes,
+  shiftMinutesIso,
 } from "@/core/time";
 import type {
   ActivityEvent,
@@ -39,7 +40,18 @@ export function ActivityEditModal({
 }: ActivityEditModalProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [startAt, setStartAt] = useState(activity.startAt);
-  const [endAt, setEndAt] = useState(activity.endAt ?? activity.startAt);
+  const [endAt, setEndAt] = useState(() => {
+    if (activity.endAt) return activity.endAt;
+    if (activity.type === "feeding" && activity.feeding?.method === "breast") {
+      return shiftMinutesIso(
+        activity.startAt,
+        activity.feeding.durationMin && activity.feeding.durationMin > 0
+          ? activity.feeding.durationMin
+          : 15
+      );
+    }
+    return activity.startAt;
+  });
   const [note, setNote] = useState(activity.note ?? "");
 
   // Feeding fields
@@ -79,21 +91,39 @@ export function ActivityEditModal({
     }
 
     if (activity.type === "feeding") {
+      if (feedMethod === "breast") {
+        if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+          onError(t(locale, "log.invalidFeedTimeRange"));
+          return;
+        }
+        const durationMin = Math.max(
+          1,
+          Math.round((endMs - startMs) / 60_000)
+        );
+        const updated: ActivityEvent = {
+          ...activity,
+          startAt,
+          endAt,
+          note: note.trim() || undefined,
+          feeding: {
+            method: "breast",
+            side: breastSide,
+            durationMin,
+          },
+        };
+        onSave(updated);
+        return;
+      }
+
       const updated: ActivityEvent = {
         ...activity,
         startAt,
         endAt: undefined,
         note: note.trim() || undefined,
-        feeding:
-          feedMethod === "breast"
-            ? {
-                method: "breast",
-                side: breastSide,
-              }
-            : {
-                method: "bottle",
-                amountMl: Math.max(5, Math.min(400, amountMl)),
-              },
+        feeding: {
+          method: "bottle",
+          amountMl: Math.max(5, Math.min(400, amountMl)),
+        },
       };
       onSave(updated);
       return;
@@ -132,7 +162,10 @@ export function ActivityEditModal({
     onSave(updated);
   };
 
-  const sleepMins = diffMinutes(startAt, endAt);
+  const durationMins = diffMinutes(startAt, endAt);
+  const showEndTimePicker =
+    activity.type === "sleep" ||
+    (activity.type === "feeding" && feedMethod === "breast");
 
   return (
     <div
@@ -157,7 +190,7 @@ export function ActivityEditModal({
           </button>
         </div>
 
-        {/* Time Fields: Single startAt for feeding/diaper; Start + End for sleep */}
+        {/* Time Fields: Single startAt for bottle/diaper; Start + End for sleep & breastfeeding */}
         <div className="space-y-2.5">
           <InlineTimePicker
             locale={locale}
@@ -166,6 +199,8 @@ export function ActivityEditModal({
                 ? t(locale, "log.sleepStart")
                 : activity.type === "diaper"
                 ? t(locale, "log.occurredAt")
+                : feedMethod === "breast"
+                ? t(locale, "log.breastStart")
                 : t(locale, "log.startTime")
             }
             value={startAt}
@@ -179,18 +214,24 @@ export function ActivityEditModal({
             }
           />
 
-          {activity.type === "sleep" && (
+          {showEndTimePicker && (
             <div className="space-y-1">
               <InlineTimePicker
                 locale={locale}
-                label={t(locale, "log.sleepEnd")}
+                label={
+                  activity.type === "sleep"
+                    ? t(locale, "log.sleepEnd")
+                    : t(locale, "log.breastEnd")
+                }
                 value={endAt}
                 onChange={setEndAt}
-                accentVar="var(--sleep)"
+                accentVar={
+                  activity.type === "sleep" ? "var(--sleep)" : "var(--feed)"
+                }
               />
               <div className="text-[11px] text-right tabular-nums px-1 text-ink-muted">
                 {t(locale, "log.durationAuto", {
-                  dur: formatDurationMinutes(sleepMins, locale),
+                  dur: formatDurationMinutes(durationMins, locale),
                 })}
               </div>
             </div>
@@ -205,7 +246,15 @@ export function ActivityEditModal({
                 <button
                   key={m}
                   type="button"
-                  onClick={() => setFeedMethod(m)}
+                  onClick={() => {
+                    setFeedMethod(m);
+                    if (
+                      m === "breast" &&
+                      new Date(endAt).getTime() <= new Date(startAt).getTime()
+                    ) {
+                      setEndAt(shiftMinutesIso(startAt, 15));
+                    }
+                  }}
                   className={`py-2 rounded-xl text-xs font-semibold border ${
                     feedMethod === m
                       ? "bg-feed-soft border-feed text-feed"

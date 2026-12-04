@@ -13,7 +13,12 @@ export function describeActivity(
       const side = act.feeding.side
         ? t(locale, `log.side.${act.feeding.side}` as TranslationKey)
         : "";
-      const dur = act.feeding.durationMin ? ` ${act.feeding.durationMin}m` : "";
+      const computedMins = act.endAt
+        ? Math.max(1, diffMinutes(act.startAt, act.endAt))
+        : act.feeding.durationMin;
+      const dur = computedMins
+        ? ` · ${formatDurationMinutes(computedMins, locale)}`
+        : "";
       return `${t(locale, "log.breast")}${side ? ` · ${side}` : ""}${dur}`;
     }
     return `${t(locale, "log.bottle")} · ${act.feeding.amountMl ?? 0} ml`;

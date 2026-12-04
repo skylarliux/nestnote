@@ -285,4 +285,23 @@ describe("storage core helpers", () => {
     expect(decoded?.activities).toHaveLength(1);
     expect(decoded?.activities[0].feeding?.amountMl).toBe(120);
   });
+
+  it("preserves active breastfeeding timer with side in NN3 snapshot roundtrip", async () => {
+    const ws = makeWorkspace({
+      activeTimer: {
+        type: "breast",
+        startedAt: "2026-12-03T10:00:00.000Z",
+        side: "left",
+      },
+      timerUpdatedAt: "2026-12-03T10:00:00.000Z",
+    });
+
+    const encoded = await encodeSyncSnapshotAsync(ws);
+    const decoded = await decodeSyncSnapshotAsync(encoded);
+    expect(decoded?.activeTimer).toEqual({
+      type: "breast",
+      startedAt: "2026-12-03T10:00:00.000Z",
+      side: "left",
+    });
+  });
 });

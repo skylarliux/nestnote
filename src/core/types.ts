@@ -109,8 +109,9 @@ export interface CaregiverSession {
 }
 
 export interface ActiveTimer {
-  type: "sleep";
+  type: "sleep" | "breast";
   startedAt: string; // ISO string
+  side?: BreastSide;
 }
 
 export interface HandoverNote {

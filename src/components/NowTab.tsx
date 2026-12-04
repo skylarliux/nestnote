@@ -93,6 +93,61 @@ export function NowTab({
     return "breast";
   }, [feedingPreference]);
 
+  const handleStartBreast = () => {
+    const nowIso = new Date().toISOString();
+    onSetTimer({
+      type: "breast",
+      startedAt: nowIso,
+      side: breastSide,
+    });
+    onToast(
+      `${t(locale, "log.breastActive")} · ${t(
+        locale,
+        `log.side.${breastSide}` as TranslationKey
+      )} · ${formatClock(nowIso)}`
+    );
+  };
+
+  const handleEndBreastSave = () => {
+    if (!activeTimer || activeTimer.type !== "breast") return;
+    const end = new Date();
+    const startMs = new Date(activeTimer.startedAt).getTime();
+    if (Number.isNaN(startMs) || end.getTime() < startMs) {
+      onToast(t(locale, "log.invalidFeedTimeRange"));
+      return;
+    }
+    const mins = Math.max(1, Math.round((end.getTime() - startMs) / 60_000));
+    const side = activeTimer.side ?? breastSide;
+    const sideLabel = t(locale, `log.side.${side}` as TranslationKey);
+    onAddActivity({
+      id: generateActivityId(),
+      type: "feeding",
+      startAt: activeTimer.startedAt,
+      endAt: end.toISOString(),
+      caregiverName: session.caregiverName,
+      caregiverRole: session.caregiverRole,
+      feeding: {
+        method: "breast",
+        side,
+        durationMin: mins,
+      },
+      note: note.trim() || undefined,
+    });
+    onSetTimer(null);
+    setNote("");
+    onToast(
+      `${t(locale, "log.savedToast")} · ${sideLabel} · ${formatDurationMinutes(
+        mins,
+        locale
+      )}`
+    );
+  };
+
+  const handleDiscardBreast = () => {
+    onSetTimer(null);
+    setNote("");
+  };
+
   const handleStartSleep = () => {
     const nowIso = new Date().toISOString();
     onSetTimer({
@@ -143,12 +198,19 @@ export function NowTab({
 
   return (
     <div className="space-y-3.5 pb-6">
-      {activeTimer?.type === "sleep" && panel !== "sleep" && (
+      {((activeTimer?.type === "sleep" && panel !== "sleep") ||
+        (activeTimer?.type === "breast" && panel !== "feeding")) && (
         <ActiveTimerBanner
           locale={locale}
           activeTimer={activeTimer}
-          onSelectSleepPanel={() => setPanel("sleep")}
-          onWakeUpSave={handleWakeUpSave}
+          onSelectPanel={() =>
+            setPanel(activeTimer.type === "breast" ? "feeding" : "sleep")
+          }
+          onFinishSave={
+            activeTimer.type === "breast"
+              ? handleEndBreastSave
+              : handleWakeUpSave
+          }
         />
       )}
 
@@ -198,12 +260,24 @@ export function NowTab({
             locale={locale}
             session={session}
             initialFeedMode={initialFeedMode}
+            activeTimer={activeTimer}
             breastSide={breastSide}
             bottleMl={bottleMl}
             note={note}
             onChangeBreastSide={setBreastSide}
             onChangeBottleMl={setBottleMl}
             onChangeNote={setNote}
+            onStartBreast={handleStartBreast}
+            onChangeBreastStart={(iso) =>
+              activeTimer?.type === "breast" &&
+              onSetTimer({ ...activeTimer, startedAt: iso })
+            }
+            onChangeActiveBreastSide={(side) =>
+              activeTimer?.type === "breast" &&
+              onSetTimer({ ...activeTimer, side })
+            }
+            onEndBreastSave={handleEndBreastSave}
+            onDiscardBreast={handleDiscardBreast}
             onAddActivity={onAddActivity}
             onToast={onToast}
           />

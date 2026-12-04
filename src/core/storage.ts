@@ -164,7 +164,11 @@ export class LocalStorageAdapter implements StorageAdapter {
       if (raw) {
         try {
           const parsed = JSON.parse(raw) as FamilyWorkspace;
-          if (parsed.activeTimer && parsed.activeTimer.type !== "sleep") {
+          if (
+            parsed.activeTimer &&
+            parsed.activeTimer.type !== "sleep" &&
+            parsed.activeTimer.type !== "breast"
+          ) {
             parsed.activeTimer = null;
           }
           if (Array.isArray(parsed.activities)) {
@@ -763,7 +767,21 @@ export function validateActivityEvent(raw: unknown): ActivityEvent | null {
 
 export function validateActiveTimer(raw: unknown): ActiveTimer | null {
   if (!isPlainRecord(raw)) return null;
-  if (raw.type !== "sleep" || !isValidIsoDate(raw.startedAt)) return null;
+  if (
+    (raw.type !== "sleep" && raw.type !== "breast") ||
+    !isValidIsoDate(raw.startedAt)
+  ) {
+    return null;
+  }
+  if (raw.type === "breast") {
+    return {
+      type: "breast",
+      startedAt: raw.startedAt,
+      ...(VALID_BREAST_SIDES.has(raw.side as BreastSide)
+        ? { side: raw.side as BreastSide }
+        : {}),
+    };
+  }
   return {
     type: "sleep",
     startedAt: raw.startedAt,
