@@ -204,22 +204,24 @@ export function InlineTimePicker({
   ) => {
     const [y, m, d] = nextDateStr.split("-").map(Number);
     if (!y || !m || !d) return;
-    const updated = new Date(y, m - 1, d, nextHour, nextMinute, 0, 0);
     const now = new Date();
     const todayStr = toLocalDateString(now);
 
-    if (
-      !isManualDate &&
-      !manualDateSet &&
-      nextDateStr === todayStr &&
-      updated.getTime() > now.getTime() + 10 * 60_000
-    ) {
-      updated.setDate(updated.getDate() - 1);
-      setAutoYesterdayDate(toLocalDateString(updated));
-    } else {
-      setAutoYesterdayDate(null);
+    if (!isManualDate && !manualDateSet && (nextDateStr === todayStr || autoYesterdayDate !== null)) {
+      const [ty, tm, td] = todayStr.split("-").map(Number);
+      const candidateToday = new Date(ty, tm - 1, td, nextHour, nextMinute, 0, 0);
+      if (candidateToday.getTime() > now.getTime() + 10 * 60_000) {
+        candidateToday.setDate(candidateToday.getDate() - 1);
+        setAutoYesterdayDate(toLocalDateString(candidateToday));
+      } else {
+        setAutoYesterdayDate(null);
+      }
+      onChange(candidateToday.toISOString());
+      return;
     }
 
+    const updated = new Date(y, m - 1, d, nextHour, nextMinute, 0, 0);
+    setAutoYesterdayDate(null);
     onChange(updated.toISOString());
   };
 

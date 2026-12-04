@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Check, MessageSquareText, X } from "lucide-react";
 import { getLatestActivities } from "@/core/activity";
 import { t, type TranslationKey } from "@/core/i18n";
-import { diffMinutes, formatClock } from "@/core/time";
+import { diffMinutes, formatClock, formatDurationMinutes } from "@/core/time";
 import type {
   ActiveTimer,
   ActivityEvent,
@@ -64,30 +64,34 @@ export function ShiftSnapshotCard({
         : latest.feed.feeding.durationMin
       : undefined;
 
-  const lastFeedValue =
+  const lastFeedText =
     activeTimer?.type === "breast"
       ? t(locale, "now.breastfeedingSince", {
           time: formatClock(activeTimer.startedAt),
         })
       : latest.feed
       ? latest.feed.feeding?.method === "breast"
-        ? `${t(
+        ? `${formatClock(latest.feed.startAt)} · ${t(
             locale,
-            `log.side.${latest.feed.feeding.side ?? "both"}` as TranslationKey
-          )}${lastFeedBreastMins ? ` ${lastFeedBreastMins}m` : ""}`
-        : `${latest.feed.feeding?.amountMl ?? 0}ml`
+            `log.sideShort.${latest.feed.feeding.side ?? "both"}` as TranslationKey
+          )}${
+            lastFeedBreastMins
+              ? ` ${formatDurationMinutes(lastFeedBreastMins, locale)}`
+              : ""
+          }`
+        : `${formatClock(latest.feed.startAt)} · ${
+            latest.feed.feeding?.amountMl ?? 0
+          }ml`
       : t(locale, "now.noneYet");
-  const lastFeedTime =
-    activeTimer?.type === "breast"
-      ? ""
-      : latest.feed
-      ? formatClock(latest.feed.startAt)
-      : "";
 
   const lastDiaperValue = latest.diaper?.diaper
     ? t(locale, `log.diaper.${latest.diaper.diaper.kind}` as TranslationKey)
     : t(locale, "now.noneYet");
   const lastDiaperTime = latest.diaper ? formatClock(latest.diaper.startAt) : "";
+
+  const lastSleepMins = latest.sleep?.endAt
+    ? Math.max(1, diffMinutes(latest.sleep.startAt, latest.sleep.endAt))
+    : undefined;
 
   const sleepStatusValue =
     activeTimer?.type === "sleep"
@@ -95,7 +99,13 @@ export function ShiftSnapshotCard({
           time: formatClock(activeTimer.startedAt),
         })
       : latest.sleep?.endAt
-      ? t(locale, "now.awakeSince", { time: formatClock(latest.sleep.endAt) })
+      ? `${t(locale, "now.awakeSince", {
+          time: formatClock(latest.sleep.endAt),
+        })}${
+          lastSleepMins
+            ? ` · ${formatDurationMinutes(lastSleepMins, locale)}`
+            : ""
+        }`
       : t(locale, "now.noneYet");
 
   const nextSideSuggestion = lastBreastSide === "left" ? "right" : "left";
@@ -107,9 +117,8 @@ export function ShiftSnapshotCard({
           <div className="text-[11px] font-medium text-ink-muted">
             {t(locale, "now.lastFeedShort")}
           </div>
-          <div className="text-xs font-bold truncate tabular-nums mt-0.5 text-feed">
-            {lastFeedValue}
-            {lastFeedTime ? ` · ${lastFeedTime}` : ""}
+          <div className="text-xs font-bold leading-snug tabular-nums mt-0.5 text-feed">
+            {lastFeedText}
           </div>
           <div
             className={`text-[11px] font-medium tabular-nums mt-0.5 truncate ${
@@ -149,7 +158,7 @@ export function ShiftSnapshotCard({
           <div className="text-[11px] font-medium text-ink-muted">
             {t(locale, "now.sleepStatusShort")}
           </div>
-          <div className="text-xs font-bold truncate tabular-nums mt-0.5 text-sleep">
+          <div className="text-xs font-bold leading-snug tabular-nums mt-0.5 text-sleep">
             {sleepStatusValue}
           </div>
           <div

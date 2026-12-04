@@ -4,8 +4,13 @@ import React, { useMemo, useState } from "react";
 import { Baby, Droplets, Moon, Pencil, Trash2 } from "lucide-react";
 import { ActivityEditModal } from "@/components/ActivityEditModal";
 import { describeActivity, getLatestActivities } from "@/core/activity";
-import { t } from "@/core/i18n";
-import { formatClock, toLocalDateString } from "@/core/time";
+import { t, type TranslationKey } from "@/core/i18n";
+import {
+  diffMinutes,
+  formatClock,
+  formatDurationMinutes,
+  toLocalDateString,
+} from "@/core/time";
 import type { ActivityEvent, ActivityType, Locale } from "@/core/types";
 
 interface TimelineTabProps {
@@ -18,15 +23,60 @@ interface TimelineTabProps {
 
 function formatAgo(locale: Locale, iso?: string): string {
   if (!iso) return "—";
-  const mins = Math.max(
-    0,
-    Math.round((Date.now() - new Date(iso).getTime()) / 60_000)
-  );
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return "—";
+  const mins = Math.max(0, Math.round((Date.now() - ts) / 60_000));
   if (mins < 60) return t(locale, "time.agoMin", { m: mins });
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   if (m === 0) return t(locale, "time.agoHour", { h });
   return t(locale, "time.agoHourMin", { h, m });
+}
+
+function getTimelineTitleAndMetric(
+  act: ActivityEvent,
+  locale: Locale
+): { title: string; metric: string | null; metricClass: string } {
+  if (act.type === "feeding" && act.feeding) {
+    if (act.feeding.method === "breast") {
+      const side = act.feeding.side
+        ? t(locale, `log.side.${act.feeding.side}` as TranslationKey)
+        : "";
+      const computedMins = act.endAt
+        ? Math.max(1, diffMinutes(act.startAt, act.endAt))
+        : act.feeding.durationMin;
+      return {
+        title: `${t(locale, "log.breastShort")}${side ? ` · ${side}` : ""}`,
+        metric: computedMins ? formatDurationMinutes(computedMins, locale) : null,
+        metricClass: "text-feed",
+      };
+    }
+    return {
+      title: t(locale, "log.bottle"),
+      metric: `${act.feeding.amountMl ?? 0} ml`,
+      metricClass: "text-feed",
+    };
+  }
+  if (act.type === "sleep") {
+    if (act.endAt) {
+      const mins = Math.max(1, diffMinutes(act.startAt, act.endAt));
+      return {
+        title: t(locale, "log.sleep"),
+        metric: formatDurationMinutes(mins, locale),
+        metricClass: "text-sleep",
+      };
+    }
+    return {
+      title: t(locale, "log.sleepingNow"),
+      metric: null,
+      metricClass: "text-sleep",
+    };
+  }
+  return {
+    title: describeActivity(act, locale),
+    metric: null,
+    metricClass: "text-diaper",
+  };
 }
 
 export function TimelineTab({
@@ -75,6 +125,11 @@ export function TimelineTab({
       (act.type === "feeding" && act.feeding?.method === "breast");
     if (hasDurationRange && act.endAt && act.endAt !== act.startAt) {
       const end = formatClock(act.endAt);
+      const startDay = toLocalDateString(act.startAt);
+      const endDay = toLocalDateString(act.endAt);
+      if (startDay !== endDay) {
+        return `${start}–${end} (${endDay.slice(5)})`;
+      }
       if (end !== start) {
         return `${start}–${end}`;
       }
@@ -172,6 +227,11 @@ export function TimelineTab({
                       ? Droplets
                       : Moon;
 
+                  const { title, metric, metricClass } = getTimelineTitleAndMetric(
+                    act,
+                    locale
+                  );
+
                   return (
                     <div
                       key={act.id}
@@ -193,32 +253,45 @@ export function TimelineTab({
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
-                          <div className="text-sm font-semibold truncate flex items-center gap-1.5">
-                            <span className="truncate">
-                              {describeActivity(act, locale)}
-                            </span>
-                            {act.type === "sleep" && act.sleep?.wakeReason && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded-md font-medium shrink-0 bg-sleep-soft text-sleep">
-                                {t(locale, `log.wake.${act.sleep.wakeReason}`)}
-                              </span>
-                            )}
-                            {act.editHistory && act.editHistory.length > 0 && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded-md font-medium shrink-0 bg-surface-muted text-ink-muted">
-                                {t(locale, "audit.editedTag")}
-                              </span>
-                            )}
+                          <div className="text-sm font-semibold truncate text-ink">
+                            {title}
                           </div>
                           <span className="text-xs font-medium tabular-nums shrink-0 text-ink-muted">
                             {formatTimeSpan(act)}
                           </span>
                         </div>
-                        <div className="mt-1 flex items-center justify-between gap-2 text-xs text-ink-muted">
-                          <span className="truncate">
-                            {act.caregiverName} (
-                            {t(locale, `role.${act.caregiverRole}`)})
-                            {act.note ? ` · ${act.note}` : ""}
-                          </span>
-                          <div className="flex items-center gap-1.5 shrink-0 -mr-2">
+                        {metric && (
+                          <div
+                            className={`mt-0.5 text-[15px] font-bold tabular-nums ${metricClass}`}
+                          >
+                            {metric}
+                          </div>
+                        )}
+                        <div className="mt-1.5 flex items-start justify-between gap-2 text-xs text-ink-muted">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span>
+                                {act.caregiverName} (
+                                {t(locale, `role.${act.caregiverRole}`)})
+                              </span>
+                              {act.type === "sleep" && act.sleep?.wakeReason && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded-md font-medium shrink-0 bg-sleep-soft text-sleep">
+                                  {t(locale, `log.wake.${act.sleep.wakeReason}`)}
+                                </span>
+                              )}
+                              {act.editHistory && act.editHistory.length > 0 && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded-md font-medium shrink-0 bg-surface-muted text-ink-muted">
+                                  {t(locale, "audit.editedTag")}
+                                </span>
+                              )}
+                            </div>
+                            {act.note && (
+                              <div className="text-xs text-ink-muted break-words">
+                                {act.note}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0 -mr-2 -my-1.5">
                             <button
                               type="button"
                               onClick={(e) => {
