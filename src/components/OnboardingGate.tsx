@@ -18,6 +18,7 @@ import {
   DEMO_CODES,
   generateFamilyCode,
   isDemoCode,
+  isValidFamilyCode,
   isValidFamilyPin,
   loadLastFamilySession,
   normalizeFamilyCode,
@@ -63,6 +64,7 @@ export function OnboardingGate({
   const [role, setRole] = useState<CaregiverRole>("mom");
   const [name, setName] = useState(locale === "zh" ? "妈妈" : "Mom");
   const [familyPin, setFamilyPin] = useState("");
+  const [codeError, setCodeError] = useState<string | null>(null);
   const [pinError, setPinError] = useState<string | null>(null);
   const [lastFamily, setLastFamily] = useState<CaregiverSession | null>(() =>
     loadLastFamilySession()
@@ -77,6 +79,7 @@ export function OnboardingGate({
 
   const handleGenerate = () => {
     setCode(generateFamilyCode());
+    if (codeError) setCodeError(null);
   };
 
   const handleRolePick = (nextRole: CaregiverRole) => {
@@ -91,6 +94,11 @@ export function OnboardingGate({
     e.preventDefault();
     const cleaned = normalizeFamilyCode(code);
     if (!cleaned) return;
+    if (!isDemoCode(cleaned) && !isValidFamilyCode(cleaned)) {
+      setCodeError(t(locale, "onboard.codeErrorShort"));
+      return;
+    }
+    setCodeError(null);
     const trimmedPin = familyPin.trim();
     if (cloudConfigured && !isDemoCode(cleaned) && trimmedPin && !isValidFamilyPin(trimmedPin)) {
       setPinError(t(locale, "sync.error.weak_pin"));
@@ -277,14 +285,20 @@ export function OnboardingGate({
                 <input
                   type="text"
                   value={code}
-                  onChange={(e) =>
-                    setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))
-                  }
+                  onChange={(e) => {
+                    setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""));
+                    if (codeError) setCodeError(null);
+                  }}
                   placeholder={t(locale, "onboard.codePlaceholder")}
                   required
                   className="w-full pl-10 pr-4 py-3 rounded-2xl border border-border bg-bg text-ink text-base font-semibold tracking-wider tabular-nums outline-none"
                 />
               </div>
+              {codeError && (
+                <p className="text-[11px] leading-relaxed text-caution">
+                  {codeError}
+                </p>
+              )}
               <p className="text-[11px] leading-relaxed text-ink-muted">
                 {t(locale, "onboard.codeHint")}
               </p>

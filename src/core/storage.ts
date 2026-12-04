@@ -102,6 +102,10 @@ export function normalizeFamilyCode(raw: string): string {
   return raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, "");
 }
 
+export function isValidFamilyCode(raw: string): boolean {
+  return normalizeFamilyCode(raw).length >= 6;
+}
+
 const FAMILY_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 export function generateFamilyCode(): string {
