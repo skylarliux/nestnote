@@ -90,6 +90,11 @@ export function dismissPwaGuide(): void {
   window.localStorage.setItem(PWA_DISMISS_KEY, "1");
 }
 
+export function resetPwaGuideDismissed(): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.removeItem(PWA_DISMISS_KEY);
+}
+
 /**
  * Initialize PWA capabilities once on client startup:
  * 1. Capture `beforeinstallprompt` & `appinstalled` so FamilyTab can surface install button later.

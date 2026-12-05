@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Check,
+  ChevronDown,
   ClipboardCopy,
   Cloud,
   CloudOff,
@@ -31,6 +32,7 @@ import {
   getPwaInstallEnvironment,
   isPwaGuideDismissed,
   isStandaloneMode,
+  resetPwaGuideDismissed,
   subscribeInstallPrompt,
   triggerInstallPrompt,
 } from "@/core/pwa";
@@ -131,9 +133,10 @@ export function FamilyTab({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cloudConfigured = isSupabaseConfigured();
 
-  // PWA install guide state (hidden if already installed or dismissed)
+  // PWA install guide state (always re-openable via lightweight bottom entry)
   const [pwaEnv, setPwaEnv] = useState<PwaInstallEnv>("desktop-other");
   const [pwaDismissed, setPwaDismissed] = useState(true);
+  const [pwaExpandedManually, setPwaExpandedManually] = useState(false);
 
   useEffect(() => {
     const env = getPwaInstallEnvironment();
@@ -508,6 +511,10 @@ export function FamilyTab({
     Boolean(session.familyPin) &&
     syncError !== "invalid_pin";
 
+  const showFullPwaCard =
+    pwaExpandedManually ||
+    (!pwaDismissed && pwaEnv !== "standalone" && pwaEnv !== "desktop-other");
+
   return (
     <div className="space-y-4 pb-6">
       {/* First-Time Baby Profile Setup Welcome Banner */}
@@ -590,7 +597,11 @@ export function FamilyTab({
           <div className="grid grid-cols-3 gap-2">
             {(["breast", "formula", "mixed"] as const).map((pref) => {
               const active = feedingPreference === pref;
-              return (
+              const showFullPwaCard =
+    pwaExpandedManually ||
+    (!pwaDismissed && pwaEnv !== "standalone" && pwaEnv !== "desktop-other");
+
+  return (
                 <button
                   key={pref}
                   type="button"
@@ -669,7 +680,11 @@ export function FamilyTab({
         <div className="flex flex-wrap gap-2">
           {ROLES.map((r) => {
             const active = session.caregiverRole === r;
-            return (
+            const showFullPwaCard =
+    pwaExpandedManually ||
+    (!pwaDismissed && pwaEnv !== "standalone" && pwaEnv !== "desktop-other");
+
+  return (
               <button
                 key={r}
                 type="button"
@@ -1148,10 +1163,9 @@ export function FamilyTab({
         )}
       </section>
 
-      {/* 7. Restrained Offline PWA Install Guide */}
-      {!pwaDismissed &&
-        pwaEnv !== "standalone" &&
-        pwaEnv !== "desktop-other" && (
+      {/* 7. Restrained Offline PWA Install & Reinstall Guide */}
+      <div className="no-print">
+        {showFullPwaCard ? (
           <section className="rounded-2xl p-4 border border-border bg-surface space-y-2.5">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
@@ -1163,6 +1177,7 @@ export function FamilyTab({
                 onClick={() => {
                   dismissPwaGuide();
                   setPwaDismissed(true);
+                  setPwaExpandedManually(false);
                 }}
                 aria-label={t(locale, "pwa.dismiss")}
                 className="p-1 rounded-lg text-ink-muted hover:text-ink"
@@ -1190,11 +1205,37 @@ export function FamilyTab({
                   ? t(locale, "pwa.iosOtherGuide")
                   : pwaEnv === "wechat-inapp"
                   ? t(locale, "pwa.wechatGuide")
-                  : t(locale, "pwa.androidOemGuide")}
+                  : pwaEnv === "android-oem"
+                  ? t(locale, "pwa.androidOemGuide")
+                  : pwaEnv === "standalone"
+                  ? t(locale, "pwa.standaloneGuide")
+                  : t(locale, "pwa.desktopGuide")}
               </div>
             )}
+            {(pwaEnv === "native-prompt" || pwaEnv === "android-oem") && (
+              <p className="text-[11px] leading-relaxed text-ink-muted">
+                {t(locale, "pwa.reinstallHint")}
+              </p>
+            )}
           </section>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              resetPwaGuideDismissed();
+              setPwaDismissed(false);
+              setPwaExpandedManually(true);
+            }}
+            className="w-full rounded-2xl px-3.5 py-2.5 border border-border bg-surface text-xs font-medium text-ink-muted hover:text-ink flex items-center justify-between gap-2 transition-colors"
+          >
+            <span className="flex items-center gap-1.5 min-w-0 truncate">
+              <Smartphone className="w-3.5 h-3.5 text-feed shrink-0" />
+              <span className="truncate">{t(locale, "pwa.reopenEntry")}</span>
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+          </button>
         )}
+      </div>
     </div>
   );
 }

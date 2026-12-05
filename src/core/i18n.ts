@@ -294,6 +294,10 @@ const zh = {
   "pwa.androidOemGuide": "安卓 / 华为 / 荣耀：点击浏览器菜单「添加到桌面」。若桌面未出现图标，请到手机「设置 → 应用管理 → 权限 → 创建桌面快捷方式 → 允许」。",
   "pwa.installedToast": "已添加到主屏幕",
   "pwa.dismiss": "暂不提醒",
+  "pwa.reopenEntry": "添加到桌面 / 删掉图标后如何重装",
+  "pwa.desktopGuide": "电脑浏览器：点击右上角菜单「⋮ / ···」→「安装应用 / 将此站点安装为应用」。若之前安装过但删了桌面图标，请先在地址栏打开 chrome://apps（或 edge://apps）卸载旧应用后刷新即可重装。",
+  "pwa.standaloneGuide": "当前已在桌面独立应用模式运行。若后续误删了桌面快捷方式，用浏览器重新打开本网址，通过浏览器菜单「添加到主屏幕 / 安装应用」或先在系统应用管理中卸载残留后即可重装。",
+  "pwa.reinstallHint": "删掉图标后没弹出按钮？浏览器可能仍记为已安装：请直接用浏览器菜单「安装应用 / 添加到桌面」，或先在系统应用管理（电脑为 chrome://apps 或 edge://apps）卸载旧记录后刷新。",
 
   // Phase 2: Cloud Realtime Sync
   "onboard.badgeCloud": "离线优先 · 支持实时云同步",
@@ -670,6 +674,10 @@ const en: Record<TranslationKey, string> = {
   "pwa.androidOemGuide": "Android: use your browser menu → \"Add to Home screen\". On Huawei/Honor, if no icon appears, allow \"Create home screen shortcuts\" in Settings → Apps → Permissions.",
   "pwa.installedToast": "Added to Home Screen",
   "pwa.dismiss": "Dismiss",
+  "pwa.reopenEntry": "Add to Home Screen / Reinstall Guide",
+  "pwa.desktopGuide": "Desktop browser: open the menu (⋮ / ···) → \"Install App\" / \"Install this site as an app\". If you deleted an older shortcut, uninstall the existing web app at chrome://apps (or edge://apps) and reload to reinstall.",
+  "pwa.standaloneGuide": "You are currently running in installed standalone mode. If you later delete the shortcut, reopen this URL in your browser and use \"Add to Home Screen / Install App\" (or uninstall any leftover entry in system Apps first).",
+  "pwa.reinstallHint": "Deleted the shortcut and no prompt appears? Your browser may still treat it as installed: use the browser menu's \"Install App / Add to Home Screen\", or uninstall the old entry in Apps (chrome://apps or edge://apps on desktop) and reload.",
 
   // Phase 2: Cloud Realtime Sync
   "onboard.badgeCloud": "Local-First · Realtime Cloud Sync",
