@@ -71,6 +71,11 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.font-slogan {
+  font-family: "Kaiti SC", "STKaiti", "KaiTi", "BiauKai", "PingFang SC", "Georgia", serif;
+  letter-spacing: 0.04em;
+}
+
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;

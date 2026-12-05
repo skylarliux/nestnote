@@ -121,7 +121,7 @@ export class AppErrorBoundary extends React.Component<
               className="text-xs font-semibold tracking-wide uppercase"
               style={{ color: "var(--feed, #2E7D6B)" }}
             >
-              NestNote · 暖巢记
+              爱贝记 · iBabyLog
             </div>
             <h1 className="text-lg font-bold leading-snug">
               页面遇到了一点小问题 · Something went wrong

@@ -14,6 +14,8 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
+import { BrandFooter } from "@/components/BrandFooter";
+import { BrandHeader } from "@/components/BrandHeader";
 import { ROLES } from "@/core/constants";
 import { t } from "@/core/i18n";
 import {
@@ -133,21 +135,14 @@ export function OnboardingGate({
   return (
     <div className="min-h-screen flex flex-col justify-between px-5 py-6 max-w-md mx-auto">
       {/* Top Bar */}
-      <header className="flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-2xl flex items-center justify-center font-semibold text-sm bg-feed text-white">
-            N
-          </div>
-          <div>
-            <div className="font-semibold text-base leading-tight">
-              {t(locale, "brand.name")}
-            </div>
-            <div className="text-xs leading-tight text-ink-muted">
-              {t(locale, cloudConfigured ? "onboard.badgeCloud" : "onboard.badge")}
-            </div>
+      <header className="flex items-start justify-between gap-2">
+        <div className="space-y-1.5 min-w-0">
+          <BrandHeader variant="full" locale={locale} nightMode={nightMode} />
+          <div className="inline-block text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-surface-muted text-ink-muted">
+            {t(locale, cloudConfigured ? "onboard.badgeCloud" : "onboard.badge")}
           </div>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={onToggleNight}
@@ -443,9 +438,12 @@ export function OnboardingGate({
         )}
       </main>
 
-      <footer className="text-xs leading-relaxed text-center px-2 text-ink-muted">
-        {t(locale, cloudConfigured ? "onboard.cloudHint" : "onboard.localHint")}
-      </footer>
+      <div className="space-y-1">
+        <footer className="text-xs leading-relaxed text-center px-2 text-ink-muted">
+          {t(locale, cloudConfigured ? "onboard.cloudHint" : "onboard.localHint")}
+        </footer>
+        <BrandFooter locale={locale} className="mt-2" />
+      </div>
     </div>
   );
 }

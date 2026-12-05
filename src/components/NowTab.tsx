@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Baby, ChevronDown, ChevronUp, Clock, Droplets, Moon } from "lucide-react";
 import { ActiveTimerBanner } from "@/components/now/ActiveTimerBanner";
 import { DiaperPanel } from "@/components/now/DiaperPanel";
 import { FeedingPanel } from "@/components/now/FeedingPanel";
+import { MinimalNowView } from "@/components/now/MinimalNowView";
 import { QuickVoiceBar } from "@/components/now/QuickVoiceBar";
 import { ShiftSnapshotCard } from "@/components/now/ShiftSnapshotCard";
 import { SleepPanel } from "@/components/now/SleepPanel";
@@ -12,6 +13,8 @@ import { t, type TranslationKey } from "@/core/i18n";
 import {
   hasFeedModePreference,
   loadFeedModePreference,
+  loadMinimalModePref,
+  saveMinimalModePref,
 } from "@/core/storage";
 import {
   formatClock,
@@ -51,6 +54,34 @@ interface NowTabProps {
   onToast: (msg: string) => void;
 }
 
+function deriveDefaultBottleMl(activities: ActivityEvent[]): number {
+  let latestTime = -Infinity;
+  let latestMl: number | null = null;
+  for (const act of activities) {
+    if (act.deletedAt) continue;
+    if (act.type !== "feeding" || !act.feeding) continue;
+    const { method, amountMl } = act.feeding;
+    if (method !== "bottle" && method !== "formula" && method !== "mixed") {
+      continue;
+    }
+    if (
+      typeof amountMl !== "number" ||
+      !Number.isFinite(amountMl) ||
+      amountMl <= 0
+    ) {
+      continue;
+    }
+    const ms = new Date(act.startAt).getTime();
+    const sortMs = Number.isNaN(ms) ? 0 : ms;
+    if (sortMs >= latestTime) {
+      latestTime = sortMs;
+      latestMl = amountMl;
+    }
+  }
+  if (latestMl === null) return 120;
+  return Math.min(400, Math.max(10, Math.round(latestMl)));
+}
+
 export function NowTab({
   locale,
   session,
@@ -69,16 +100,34 @@ export function NowTab({
   onToggleSupplement,
   onToast,
 }: NowTabProps) {
+  const [minimalMode, setMinimalMode] = useState<boolean>(() =>
+    loadMinimalModePref()
+  );
   const [panel, setPanel] = useState<"feeding" | "diaper" | "sleep">("feeding");
   const [breastSide, setBreastSide] = useState<BreastSide>(
     lastBreastSide === "left" ? "right" : "left"
   );
-  const [bottleMl, setBottleMl] = useState<number>(120);
+  const [bottleMl, setBottleMl] = useState<number>(() =>
+    deriveDefaultBottleMl(activities)
+  );
   const [sleepWakeReason, setSleepWakeReason] = useState<
     WakeReason | undefined
   >(undefined);
   const [note, setNote] = useState("");
   const [showRhythmRef, setShowRhythmRef] = useState(false);
+
+  const prevFamilyCodeRef = useRef(session.familyCode);
+  useEffect(() => {
+    if (prevFamilyCodeRef.current !== session.familyCode) {
+      prevFamilyCodeRef.current = session.familyCode;
+      setBottleMl(deriveDefaultBottleMl(activities));
+    }
+  }, [session.familyCode, activities]);
+
+  const handleToggleMinimalMode = (enabled: boolean) => {
+    setMinimalMode(enabled);
+    saveMinimalModePref(enabled);
+  };
 
   const initialFeedMode: "breast" | "bottle" = React.useMemo(() => {
     if (feedingPreference === "formula" || feedingPreference === "bottle") {
@@ -198,21 +247,22 @@ export function NowTab({
 
   return (
     <div className="space-y-3.5 pb-6">
-      {((activeTimer?.type === "sleep" && panel !== "sleep") ||
-        (activeTimer?.type === "breast" && panel !== "feeding")) && (
-        <ActiveTimerBanner
-          locale={locale}
-          activeTimer={activeTimer}
-          onSelectPanel={() =>
-            setPanel(activeTimer.type === "breast" ? "feeding" : "sleep")
-          }
-          onFinishSave={
-            activeTimer.type === "breast"
-              ? handleEndBreastSave
-              : handleWakeUpSave
-          }
-        />
-      )}
+      {!minimalMode &&
+        ((activeTimer?.type === "sleep" && panel !== "sleep") ||
+          (activeTimer?.type === "breast" && panel !== "feeding")) && (
+          <ActiveTimerBanner
+            locale={locale}
+            activeTimer={activeTimer}
+            onSelectPanel={() =>
+              setPanel(activeTimer.type === "breast" ? "feeding" : "sleep")
+            }
+            onFinishSave={
+              activeTimer.type === "breast"
+                ? handleEndBreastSave
+                : handleWakeUpSave
+            }
+          />
+        )}
 
       <ShiftSnapshotCard
         locale={locale}
@@ -228,7 +278,57 @@ export function NowTab({
         onToggleSupplement={onToggleSupplement}
       />
 
-      <section className="rounded-3xl p-4 border border-border bg-surface space-y-3.5">
+      <div className="flex items-center justify-between px-1">
+        <span className="text-xs font-medium text-ink-muted">
+          {t(locale, "minimal.modeLabel")}
+        </span>
+        <div
+          role="group"
+          aria-label={t(locale, "minimal.modeLabel")}
+          className="inline-flex p-0.5 rounded-xl border border-border bg-surface"
+        >
+          <button
+            type="button"
+            aria-pressed={!minimalMode}
+            onClick={() => handleToggleMinimalMode(false)}
+            className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+              !minimalMode ? "bg-ink text-surface" : "text-ink-muted"
+            }`}
+          >
+            {t(locale, "minimal.modeStandard")}
+          </button>
+          <button
+            type="button"
+            aria-pressed={minimalMode}
+            onClick={() => handleToggleMinimalMode(true)}
+            className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+              minimalMode ? "bg-ink text-surface" : "text-ink-muted"
+            }`}
+          >
+            {t(locale, "minimal.modeMinimal")}
+          </button>
+        </div>
+      </div>
+
+      {minimalMode ? (
+        <MinimalNowView
+          locale={locale}
+          session={session}
+          activeTimer={activeTimer}
+          breastSide={breastSide}
+          bottleMl={bottleMl}
+          onChangeBreastSide={setBreastSide}
+          onChangeBottleMl={setBottleMl}
+          onStartBreast={handleStartBreast}
+          onEndBreastSave={handleEndBreastSave}
+          onStartSleep={handleStartSleep}
+          onWakeUpSave={handleWakeUpSave}
+          onAddActivity={onAddActivity}
+          onToast={onToast}
+        />
+      ) : (
+        <>
+          <section className="rounded-3xl p-4 border border-border bg-surface space-y-3.5">
         <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-bg">
           {(
             [
@@ -363,12 +463,14 @@ export function NowTab({
                 )}
               </>
             )}
-            <p className="text-[11px] leading-relaxed pt-1 text-ink-muted">
-              {t(locale, "now.rhythmRefNote")}
-            </p>
-          </div>
-        )}
-      </section>
+                <p className="text-[11px] leading-relaxed pt-1 text-ink-muted">
+                  {t(locale, "now.rhythmRefNote")}
+                </p>
+              </div>
+            )}
+          </section>
+        </>
+      )}
     </div>
   );
 }

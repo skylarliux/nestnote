@@ -2,7 +2,9 @@ import type { Locale } from "./types";
 
 const zh = {
   // Brand & Nav
-  "brand.name": "暖巢记",
+  "brand.name": "爱贝记",
+  "brand.slogan": "轻记每刻，静候花开",
+  "brand.poweredBy": "AI VISION STUDIO · 艾维智能",
   "nav.now": "记录",
   "nav.timeline": "时间轴",
   "nav.health": "健康看板",
@@ -250,7 +252,7 @@ const zh = {
   "family.weight": "体重 (kg)",
   "family.saveProfile": "保存档案",
   "family.saveAndStart": "保存并开始记录",
-  "family.setupBannerTitle": "欢迎使用暖巢记 · 请先建立宝宝档案",
+  "family.setupBannerTitle": "欢迎使用爱贝记 · 请先建立宝宝档案",
   "family.setupBannerDesc": "完善宝宝昵称、出生日期与喂养方式后，即可进入记录页开始记录。",
   "family.sectionProfile": "家庭与宝宝信息",
   "family.sectionShareSync": "交接分享与同步",
@@ -287,6 +289,9 @@ const zh = {
   "pwa.installDesc": "安装为桌面应用后，在月子中心或地下室弱网/断网时也能直接打开并保存记录。",
   "pwa.installBtn": "添加到主屏幕",
   "pwa.iosGuide": "iPhone / Safari：点击底部「分享」图标，再选择「添加到主屏幕」即可。",
+  "pwa.wechatGuide": "当前在微信等内置浏览器中：请点击右上角「···」→「在浏览器中打开」，再添加到主屏幕。",
+  "pwa.iosOtherGuide": "iPhone / iPad：请先用系统自带的 Safari 浏览器打开本页，再点击「分享 → 添加到主屏幕」。",
+  "pwa.androidOemGuide": "安卓 / 华为 / 荣耀：点击浏览器菜单「添加到桌面」。若桌面未出现图标，请到手机「设置 → 应用管理 → 权限 → 创建桌面快捷方式 → 允许」。",
   "pwa.installedToast": "已添加到主屏幕",
   "pwa.dismiss": "暂不提醒",
 
@@ -353,12 +358,43 @@ const zh = {
   "health.growthInvalid": "请输入有效的体重数值（例如 5.2）",
   "health.growthDelete": "删除体重记录",
   "health.growthSaved": "已记录体重",
+
+  // Minimal Mode
+  "minimal.modeStandard": "标准",
+  "minimal.modeMinimal": "极简",
+  "minimal.modeLabel": "记录模式",
+  "minimal.breastTitle": "母乳亲喂",
+  "minimal.bottleTitle": "瓶喂 / 配方奶",
+  "minimal.bottleSave": "保存本次 {ml}ml",
+  "minimal.diaperTitle": "排便记录",
+  "minimal.diaperWet": "小便",
+  "minimal.diaperDirty": "大便",
+  "minimal.diaperBoth": "大小便",
+  "minimal.sleepTitle": "睡眠",
+  "minimal.conflictSleep": "宝宝正在睡眠中，请先结束睡眠记录",
+  "minimal.conflictBreast": "正在母乳亲喂中，请先结束亲喂记录",
+
+  // Family Switcher
+  "switcher.openBtn": "切换家庭",
+  "switcher.title": "切换 / 管理家庭",
+  "switcher.subtitle": "所有记录 0ms 本地切换，多端云同步自动后台重连",
+  "switcher.currentTag": "当前",
+  "switcher.cloudPinSaved": "已存同步口令",
+  "switcher.empty": "暂无其他已保存的家庭档案",
+  "switcher.remove": "移除",
+  "switcher.removedToast": "已从快捷列表移除（不删除本机记录）",
+  "switcher.switchedToast": "已切换到 {name}",
+  "switcher.addToggle": "+ 加入 / 新建家庭",
+  "switcher.addSubmit": "进入并保存",
+  "switcher.close": "关闭",
 } as const;
 
 export type TranslationKey = keyof typeof zh;
 
 const en: Record<TranslationKey, string> = {
-  "brand.name": "NestNote",
+  "brand.name": "iBabyLog",
+  "brand.slogan": "Lightly logged, lovingly grown.",
+  "brand.poweredBy": "AI VISION STUDIO · 艾维智能",
   "nav.now": "Now",
   "nav.timeline": "Log",
   "nav.health": "Health",
@@ -592,7 +628,7 @@ const en: Record<TranslationKey, string> = {
   "family.weight": "Weight (kg)",
   "family.saveProfile": "Save Profile",
   "family.saveAndStart": "Save & Start Logging",
-  "family.setupBannerTitle": "Welcome · Set Up Baby Profile",
+  "family.setupBannerTitle": "Welcome to iBabyLog · Set Up Baby Profile",
   "family.setupBannerDesc": "Fill in your baby's name, birth date, and feeding preference to start logging.",
   "family.sectionProfile": "Family & Baby",
   "family.sectionShareSync": "Handover & Sync",
@@ -629,6 +665,9 @@ const en: Record<TranslationKey, string> = {
   "pwa.installDesc": "Install as an app for instant offline access—even in weak-signal rooms or basements.",
   "pwa.installBtn": "Install App",
   "pwa.iosGuide": "iPhone / Safari: Tap the Share button at the bottom, then choose \"Add to Home Screen\".",
+  "pwa.wechatGuide": "In-app browser detected: tap \"···\" in the top right → \"Open in Browser\", then add to Home Screen.",
+  "pwa.iosOtherGuide": "iPhone / iPad: open this page in Safari first, then tap Share → \"Add to Home Screen\".",
+  "pwa.androidOemGuide": "Android: use your browser menu → \"Add to Home screen\". On Huawei/Honor, if no icon appears, allow \"Create home screen shortcuts\" in Settings → Apps → Permissions.",
   "pwa.installedToast": "Added to Home Screen",
   "pwa.dismiss": "Dismiss",
 
@@ -695,6 +734,35 @@ const en: Record<TranslationKey, string> = {
   "health.growthInvalid": "Please enter a valid weight (e.g. 5.2)",
   "health.growthDelete": "Delete weight entry",
   "health.growthSaved": "Weight logged",
+
+  // Minimal Mode
+  "minimal.modeStandard": "Standard",
+  "minimal.modeMinimal": "Minimal",
+  "minimal.modeLabel": "Logging mode",
+  "minimal.breastTitle": "Breastfeed",
+  "minimal.bottleTitle": "Bottle / Milk",
+  "minimal.bottleSave": "Save {ml}ml Feed",
+  "minimal.diaperTitle": "Diaper",
+  "minimal.diaperWet": "Wet",
+  "minimal.diaperDirty": "Dirty",
+  "minimal.diaperBoth": "Both",
+  "minimal.sleepTitle": "Sleep",
+  "minimal.conflictSleep": "Baby is sleeping — end sleep tracking first",
+  "minimal.conflictBreast": "Breastfeeding in progress — end feed first",
+
+  // Family Switcher
+  "switcher.openBtn": "Switch Family",
+  "switcher.title": "Switch / Manage Family",
+  "switcher.subtitle": "Instant 0ms local switch with automatic background cloud sync",
+  "switcher.currentTag": "Current",
+  "switcher.cloudPinSaved": "Sync PIN saved",
+  "switcher.empty": "No other saved families yet",
+  "switcher.remove": "Remove",
+  "switcher.removedToast": "Removed from switcher (local logs kept)",
+  "switcher.switchedToast": "Switched to {name}",
+  "switcher.addToggle": "+ Join / Create Family",
+  "switcher.addSubmit": "Enter & Save",
+  "switcher.close": "Close",
 };
 
 const dictionaries: Record<Locale, Record<TranslationKey, string>> = { zh, en };

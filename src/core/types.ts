@@ -108,6 +108,24 @@ export interface CaregiverSession {
   familyPin?: string;
 }
 
+export interface SavedFamilyEntry {
+  familyCode: string;
+  babyName: string;
+  caregiverRole: CaregiverRole;
+  caregiverName: string;
+  familyPin?: string;
+  lastUsedAt: string; // ISO string
+}
+
+export type PwaInstallEnv =
+  | "standalone"
+  | "wechat-inapp"
+  | "native-prompt"
+  | "ios-safari"
+  | "ios-other"
+  | "android-oem"
+  | "desktop-other";
+
 export interface ActiveTimer {
   type: "sleep" | "breast";
   startedAt: string; // ISO string

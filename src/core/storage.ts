@@ -19,6 +19,7 @@ import type {
   HandoverNote,
   Locale,
   NightModePref,
+  SavedFamilyEntry,
   SleepPayload,
   SnapshotMergePreview,
   StoolColor,
@@ -35,6 +36,8 @@ const LAST_FAMILY_SESSION_KEY = "nestnote:last_family:v1";
 const LOCALE_KEY = "nestnote:locale:v1";
 const NIGHT_KEY = "nestnote:night:v1";
 const FEED_MODE_KEY = "nestnote:feedmode:v1";
+const MINIMAL_MODE_KEY = "ibabylog:minimal_mode:v1";
+const SAVED_FAMILIES_KEY = "ibabylog:saved_families:v1";
 const WORKSPACE_PREFIX = "nestnote:ws:v1:";
 const BACKUP_PREFIX = "nestnote:backup:v1:";
 const OUTBOX_PREFIX = "nestnote:outbox:v1:";
@@ -46,6 +49,8 @@ export const STORAGE_KEYS = {
   locale: LOCALE_KEY,
   night: NIGHT_KEY,
   feedMode: FEED_MODE_KEY,
+  minimalMode: MINIMAL_MODE_KEY,
+  savedFamilies: SAVED_FAMILIES_KEY,
   workspacePrefix: WORKSPACE_PREFIX,
   outboxPrefix: OUTBOX_PREFIX,
   syncCursorPrefix: SYNC_CURSOR_PREFIX,
@@ -360,6 +365,127 @@ export function loadFeedModePreference(): "breast" | "bottle" {
 export function saveFeedModePreference(mode: "breast" | "bottle"): void {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(FEED_MODE_KEY, mode);
+}
+
+export function loadMinimalModePref(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.localStorage.getItem(MINIMAL_MODE_KEY) === "1";
+}
+
+export function saveMinimalModePref(enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(MINIMAL_MODE_KEY, enabled ? "1" : "0");
+}
+
+const MAX_SAVED_FAMILIES = 20;
+
+export function loadSavedFamilies(): SavedFamilyEntry[] {
+  if (typeof window === "undefined") return [];
+  const raw = window.localStorage.getItem(SAVED_FAMILIES_KEY);
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const byCode = new Map<string, SavedFamilyEntry>();
+
+    for (const item of parsed) {
+      if (!isPlainRecord(item)) continue;
+      if (typeof item.familyCode !== "string") continue;
+      const code = normalizeFamilyCode(item.familyCode);
+      if (!code || isDemoCode(code)) continue;
+      if (typeof item.caregiverName !== "string" || !item.caregiverName.trim()) {
+        continue;
+      }
+      if (!VALID_ROLES.has(item.caregiverRole as CaregiverRole)) continue;
+      if (!isValidIsoDate(item.lastUsedAt)) continue;
+
+      const babyName =
+        typeof item.babyName === "string" && item.babyName.trim()
+          ? item.babyName.trim()
+          : "宝宝";
+      const familyPin =
+        typeof item.familyPin === "string" && item.familyPin.trim()
+          ? item.familyPin.trim()
+          : undefined;
+
+      const entry: SavedFamilyEntry = {
+        familyCode: code,
+        babyName,
+        caregiverRole: item.caregiverRole as CaregiverRole,
+        caregiverName: item.caregiverName.trim(),
+        ...(familyPin ? { familyPin } : {}),
+        lastUsedAt: item.lastUsedAt,
+      };
+
+      const existing = byCode.get(code);
+      if (
+        !existing ||
+        Date.parse(entry.lastUsedAt) > Date.parse(existing.lastUsedAt)
+      ) {
+        byCode.set(code, entry);
+      }
+    }
+
+    return Array.from(byCode.values())
+      .sort((a, b) => Date.parse(b.lastUsedAt) - Date.parse(a.lastUsedAt))
+      .slice(0, MAX_SAVED_FAMILIES);
+  } catch {
+    return [];
+  }
+}
+
+export function upsertSavedFamily(
+  entry: Omit<SavedFamilyEntry, "lastUsedAt"> & { lastUsedAt?: string }
+): SavedFamilyEntry[] {
+  if (typeof window === "undefined") return [];
+  const code = normalizeFamilyCode(entry.familyCode);
+  if (!code || isDemoCode(code)) {
+    return loadSavedFamilies();
+  }
+
+  const existing = loadSavedFamilies().filter((item) => item.familyCode !== code);
+  const lastUsedAt = isValidIsoDate(entry.lastUsedAt)
+    ? entry.lastUsedAt
+    : new Date().toISOString();
+  const babyName =
+    typeof entry.babyName === "string" && entry.babyName.trim()
+      ? entry.babyName.trim()
+      : "宝宝";
+  const caregiverName =
+    typeof entry.caregiverName === "string" && entry.caregiverName.trim()
+      ? entry.caregiverName.trim()
+      : "妈妈";
+  const caregiverRole: CaregiverRole = VALID_ROLES.has(entry.caregiverRole)
+    ? entry.caregiverRole
+    : "other";
+  const familyPin =
+    typeof entry.familyPin === "string" && entry.familyPin.trim()
+      ? entry.familyPin.trim()
+      : undefined;
+
+  const nextItem: SavedFamilyEntry = {
+    familyCode: code,
+    babyName,
+    caregiverRole,
+    caregiverName,
+    ...(familyPin ? { familyPin } : {}),
+    lastUsedAt,
+  };
+
+  const next = [nextItem, ...existing]
+    .sort((a, b) => Date.parse(b.lastUsedAt) - Date.parse(a.lastUsedAt))
+    .slice(0, MAX_SAVED_FAMILIES);
+
+  window.localStorage.setItem(SAVED_FAMILIES_KEY, JSON.stringify(next));
+  return next;
+}
+
+export function removeSavedFamily(familyCode: string): SavedFamilyEntry[] {
+  if (typeof window === "undefined") return [];
+  const code = normalizeFamilyCode(familyCode);
+  const next = loadSavedFamilies().filter((item) => item.familyCode !== code);
+  window.localStorage.setItem(SAVED_FAMILIES_KEY, JSON.stringify(next));
+  return next;
 }
 
 // ---------------------------------------------------------------------------

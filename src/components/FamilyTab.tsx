@@ -28,8 +28,7 @@ import { ROLES } from "@/core/constants";
 import { t } from "@/core/i18n";
 import {
   dismissPwaGuide,
-  getDeferredInstallPrompt,
-  isIosSafari,
+  getPwaInstallEnvironment,
   isPwaGuideDismissed,
   isStandaloneMode,
   subscribeInstallPrompt,
@@ -56,6 +55,7 @@ import type {
   FeedingMethod,
   HealthSummary,
   Locale,
+  PwaInstallEnv,
   SnapshotMergePreview,
   SyncErrorCode,
   SyncStatus,
@@ -132,25 +132,22 @@ export function FamilyTab({
   const cloudConfigured = isSupabaseConfigured();
 
   // PWA install guide state (hidden if already installed or dismissed)
-  const [canInstallPrompt, setCanInstallPrompt] = useState(false);
-  const [showIosGuide, setShowIosGuide] = useState(false);
+  const [pwaEnv, setPwaEnv] = useState<PwaInstallEnv>("desktop-other");
   const [pwaDismissed, setPwaDismissed] = useState(true);
 
   useEffect(() => {
+    const env = getPwaInstallEnvironment();
+    setPwaEnv(env);
     if (isStandaloneMode() || isPwaGuideDismissed()) {
       setPwaDismissed(true);
       return;
     }
     setPwaDismissed(false);
-    setCanInstallPrompt(Boolean(getDeferredInstallPrompt()));
-    setShowIosGuide(isIosSafari());
     return subscribeInstallPrompt(() => {
-      if (isStandaloneMode()) {
-        setCanInstallPrompt(false);
-        setShowIosGuide(false);
+      const nextEnv = getPwaInstallEnvironment();
+      setPwaEnv(nextEnv);
+      if (nextEnv === "standalone") {
         setPwaDismissed(true);
-      } else {
-        setCanInstallPrompt(Boolean(getDeferredInstallPrompt()));
       }
     });
   }, []);
@@ -448,7 +445,7 @@ export function FamilyTab({
   const handleInstallPwa = async () => {
     const outcome = await triggerInstallPrompt();
     if (outcome === "accepted") {
-      setCanInstallPrompt(false);
+      setPwaEnv("standalone");
       setPwaDismissed(true);
       onToast(t(locale, "pwa.installedToast"));
     }
@@ -1152,44 +1149,52 @@ export function FamilyTab({
       </section>
 
       {/* 7. Restrained Offline PWA Install Guide */}
-      {!pwaDismissed && (canInstallPrompt || showIosGuide) && (
-        <section className="rounded-2xl p-4 border border-border bg-surface space-y-2.5">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-              <Smartphone className="w-3.5 h-3.5 text-feed shrink-0" />
-              <span>{t(locale, "pwa.installTitle")}</span>
+      {!pwaDismissed &&
+        pwaEnv !== "standalone" &&
+        pwaEnv !== "desktop-other" && (
+          <section className="rounded-2xl p-4 border border-border bg-surface space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                <Smartphone className="w-3.5 h-3.5 text-feed shrink-0" />
+                <span>{t(locale, "pwa.installTitle")}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  dismissPwaGuide();
+                  setPwaDismissed(true);
+                }}
+                aria-label={t(locale, "pwa.dismiss")}
+                className="p-1 rounded-lg text-ink-muted hover:text-ink"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                dismissPwaGuide();
-                setPwaDismissed(true);
-              }}
-              aria-label={t(locale, "pwa.dismiss")}
-              className="p-1 rounded-lg text-ink-muted hover:text-ink"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <p className="text-xs leading-relaxed text-ink-muted">
-            {t(locale, "pwa.installDesc")}
-          </p>
-          {canInstallPrompt ? (
-            <button
-              type="button"
-              onClick={handleInstallPwa}
-              className="w-full py-2.5 rounded-xl text-xs font-semibold border border-feed bg-feed-soft text-feed flex items-center justify-center gap-1.5"
-            >
-              <Download className="w-3.5 h-3.5" />
-              {t(locale, "pwa.installBtn")}
-            </button>
-          ) : (
-            <div className="text-[11px] leading-relaxed px-3 py-2 rounded-xl bg-bg border border-border text-ink-muted">
-              {t(locale, "pwa.iosGuide")}
-            </div>
-          )}
-        </section>
-      )}
+            <p className="text-xs leading-relaxed text-ink-muted">
+              {t(locale, "pwa.installDesc")}
+            </p>
+            {pwaEnv === "native-prompt" ? (
+              <button
+                type="button"
+                onClick={handleInstallPwa}
+                className="w-full py-2.5 rounded-xl text-xs font-semibold border border-feed bg-feed-soft text-feed flex items-center justify-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {t(locale, "pwa.installBtn")}
+              </button>
+            ) : (
+              <div className="text-[11px] leading-relaxed px-3 py-2 rounded-xl bg-bg border border-border text-ink-muted">
+                {pwaEnv === "ios-safari"
+                  ? t(locale, "pwa.iosGuide")
+                  : pwaEnv === "ios-other"
+                  ? t(locale, "pwa.iosOtherGuide")
+                  : pwaEnv === "wechat-inapp"
+                  ? t(locale, "pwa.wechatGuide")
+                  : t(locale, "pwa.androidOemGuide")}
+              </div>
+            )}
+          </section>
+        )}
     </div>
   );
 }

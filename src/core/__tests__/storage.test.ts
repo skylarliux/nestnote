@@ -1,13 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  STORAGE_KEYS,
   decodeSyncSnapshotAsync,
   encodeSyncSnapshotAsync,
   generateFamilyCode,
   isValidFamilyPin,
+  loadMinimalModePref,
+  loadSavedFamilies,
   mergeWorkspacesById,
   normalizeFamilyCode,
   pruneExpiredTombstones,
+  removeSavedFamily,
   resolveNightMode,
+  saveMinimalModePref,
+  upsertSavedFamily,
 } from "../storage";
 import type { ActivityEvent, FamilyWorkspace } from "../types";
 
@@ -303,5 +309,211 @@ describe("storage core helpers", () => {
       startedAt: "2026-12-03T10:00:00.000Z",
       side: "left",
     });
+  });
+});
+
+function createMemoryStorage() {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.has(key) ? (store.get(key) ?? null) : null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, String(value));
+    },
+  };
+}
+
+describe("minimal mode & saved families storage", () => {
+  let localStorageMock: ReturnType<typeof createMemoryStorage>;
+
+  beforeEach(() => {
+    localStorageMock = createMemoryStorage();
+    vi.stubGlobal("window", { localStorage: localStorageMock });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("reads and persists minimal mode preference safely", () => {
+    expect(loadMinimalModePref()).toBe(false);
+
+    saveMinimalModePref(true);
+    expect(localStorageMock.getItem(STORAGE_KEYS.minimalMode)).toBe("1");
+    expect(loadMinimalModePref()).toBe(true);
+
+    saveMinimalModePref(false);
+    expect(localStorageMock.getItem(STORAGE_KEYS.minimalMode)).toBe("0");
+    expect(loadMinimalModePref()).toBe(false);
+
+    vi.unstubAllGlobals();
+    expect(loadMinimalModePref()).toBe(false);
+  });
+
+  it("supports CRUD, normalization deduplication, and descending lastUsedAt sort for saved families", () => {
+    upsertSavedFamily({
+      familyCode: "  fam-001 ",
+      babyName: "  暖暖  ",
+      caregiverRole: "mom",
+      caregiverName: "  妈妈  ",
+      familyPin: "  Pin123  ",
+      lastUsedAt: "2026-12-01T08:00:00.000Z",
+    });
+
+    upsertSavedFamily({
+      familyCode: "FAM-002",
+      babyName: " ",
+      caregiverRole: "dad",
+      caregiverName: " ",
+      familyPin: "   ",
+      lastUsedAt: "2026-12-02T08:00:00.000Z",
+    });
+
+    const afterUpdate = upsertSavedFamily({
+      familyCode: "fam001".replace("001", "-001"),
+      babyName: "小暖",
+      caregiverRole: "nanny",
+      caregiverName: "李阿姨",
+      lastUsedAt: "2026-12-03T08:00:00.000Z",
+    });
+
+    expect(afterUpdate).toHaveLength(2);
+    expect(afterUpdate[0]).toEqual({
+      familyCode: "FAM-001",
+      babyName: "小暖",
+      caregiverRole: "nanny",
+      caregiverName: "李阿姨",
+      lastUsedAt: "2026-12-03T08:00:00.000Z",
+    });
+    expect(afterUpdate[1]).toEqual({
+      familyCode: "FAM-002",
+      babyName: "宝宝",
+      caregiverRole: "dad",
+      caregiverName: "妈妈",
+      lastUsedAt: "2026-12-02T08:00:00.000Z",
+    });
+    expect(loadSavedFamilies()).toEqual(afterUpdate);
+
+    const afterRemove = removeSavedFamily("fam-001");
+    expect(afterRemove).toHaveLength(1);
+    expect(afterRemove[0].familyCode).toBe("FAM-002");
+  });
+
+  it("caps saved families at 20 entries keeping the most recently used", () => {
+    for (let i = 1; i <= 25; i++) {
+      const day = String(i).padStart(2, "0");
+      upsertSavedFamily({
+        familyCode: `FAM-${day}`,
+        babyName: `Baby ${i}`,
+        caregiverRole: "mom",
+        caregiverName: "妈妈",
+        lastUsedAt: `2026-12-${day}T10:00:00.000Z`,
+      });
+    }
+
+    const list = loadSavedFamilies();
+    expect(list).toHaveLength(20);
+    expect(list[0].familyCode).toBe("FAM-25");
+    expect(list[19].familyCode).toBe("FAM-06");
+  });
+
+  it("tolerates corrupted/non-array JSON and invalid entries in saved families storage", () => {
+    localStorageMock.setItem(STORAGE_KEYS.savedFamilies, "{corrupted json");
+    expect(loadSavedFamilies()).toEqual([]);
+
+    localStorageMock.setItem(STORAGE_KEYS.savedFamilies, JSON.stringify({ foo: "bar" }));
+    expect(loadSavedFamilies()).toEqual([]);
+
+    localStorageMock.setItem(
+      STORAGE_KEYS.savedFamilies,
+      JSON.stringify([
+        null,
+        { familyCode: "", caregiverName: "妈妈", caregiverRole: "mom", lastUsedAt: "2026-12-03T00:00:00.000Z" },
+        { familyCode: "VALID-1", caregiverName: "妈妈", caregiverRole: "invalid_role", lastUsedAt: "2026-12-03T00:00:00.000Z" },
+        { familyCode: "VALID-2", caregiverName: "妈妈", caregiverRole: "mom", lastUsedAt: "not-a-date" },
+        { familyCode: "valid-3", babyName: "", caregiverName: " 爸爸 ", caregiverRole: "dad", lastUsedAt: "2026-12-01T00:00:00.000Z" },
+        { familyCode: "VALID-3", babyName: "朵朵", caregiverName: "妈妈", caregiverRole: "mom", lastUsedAt: "2026-12-02T00:00:00.000Z" },
+      ])
+    );
+
+    expect(loadSavedFamilies()).toEqual([
+      {
+        familyCode: "VALID-3",
+        babyName: "朵朵",
+        caregiverRole: "mom",
+        caregiverName: "妈妈",
+        lastUsedAt: "2026-12-02T00:00:00.000Z",
+      },
+    ]);
+  });
+
+  it("strictly isolates demo codes on both write and read", () => {
+    upsertSavedFamily({
+      familyCode: "REAL-01",
+      babyName: "暖暖",
+      caregiverRole: "mom",
+      caregiverName: "妈妈",
+      lastUsedAt: "2026-12-03T08:00:00.000Z",
+    });
+
+    for (const demoCode of ["MAMA-2026", "nurse-2026", "DEMO-2026"]) {
+      const result = upsertSavedFamily({
+        familyCode: demoCode,
+        babyName: "演示宝宝",
+        caregiverRole: "mom",
+        caregiverName: "妈妈",
+        lastUsedAt: "2026-12-04T08:00:00.000Z",
+      });
+      expect(result.map((e) => e.familyCode)).toEqual(["REAL-01"]);
+    }
+
+    localStorageMock.setItem(
+      STORAGE_KEYS.savedFamilies,
+      JSON.stringify([
+        {
+          familyCode: "MAMA-2026",
+          babyName: "演示宝宝",
+          caregiverRole: "mom",
+          caregiverName: "妈妈",
+          lastUsedAt: "2026-12-04T08:00:00.000Z",
+        },
+        {
+          familyCode: "NURSE-2026",
+          babyName: "演示宝宝",
+          caregiverRole: "nanny",
+          caregiverName: "李阿姨",
+          lastUsedAt: "2026-12-04T08:00:00.000Z",
+        },
+        {
+          familyCode: "DEMO-2026",
+          babyName: "演示宝宝",
+          caregiverRole: "mom",
+          caregiverName: "妈妈",
+          lastUsedAt: "2026-12-04T08:00:00.000Z",
+        },
+        {
+          familyCode: "REAL-01",
+          babyName: "暖暖",
+          caregiverRole: "mom",
+          caregiverName: "妈妈",
+          lastUsedAt: "2026-12-03T08:00:00.000Z",
+        },
+      ])
+    );
+
+    expect(loadSavedFamilies().map((e) => e.familyCode)).toEqual(["REAL-01"]);
   });
 });

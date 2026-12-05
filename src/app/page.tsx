@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertCircle,
+  ArrowLeftRight,
   Clock,
   Cloud,
   CloudOff,
@@ -15,6 +16,9 @@ import {
   Sun,
   Users,
 } from "lucide-react";
+import { BrandFooter } from "@/components/BrandFooter";
+import { BrandHeader } from "@/components/BrandHeader";
+import { FamilySwitcherModal } from "@/components/FamilySwitcherModal";
 import { FamilyTab } from "@/components/FamilyTab";
 import { HealthTab } from "@/components/HealthTab";
 import { NowTab } from "@/components/NowTab";
@@ -35,15 +39,18 @@ import {
   loadLastFamilySession,
   loadLocale,
   loadNightModePref,
+  loadSavedFamilies,
   loadSession,
   normalizeFamilyCode,
   pruneSupplementsByDate,
+  removeSavedFamily,
   resolveNightMode,
   saveFeedModePreference,
   saveLocale,
   saveNightModePref,
   saveSession,
   STORAGE_KEYS,
+  upsertSavedFamily,
 } from "@/core/storage";
 import { cloudStorage, isSupabaseConfigured } from "@/core/supabaseSync";
 import { toLocalDateString } from "@/core/time";
@@ -56,6 +63,7 @@ import type {
   HealthDateRange,
   Locale,
   NightModePref,
+  SavedFamilyEntry,
   SupplementKey,
   SyncErrorCode,
   SyncStatus,
@@ -93,6 +101,29 @@ export default function HomePage() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("local");
   const [syncError, setSyncError] = useState<SyncErrorCode>(null);
   const [pendingCount, setPendingCount] = useState(0);
+  const [savedFamilies, setSavedFamilies] = useState<SavedFamilyEntry[]>([]);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const sessionRef = useRef<CaregiverSession | null>(null);
+
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
+
+  const syncSavedFamilyEntry = (
+    targetSession: CaregiverSession,
+    babyName?: string
+  ) => {
+    if (isDemoCode(targetSession.familyCode)) return;
+    setSavedFamilies(
+      upsertSavedFamily({
+        familyCode: targetSession.familyCode,
+        babyName: babyName?.trim() || "宝宝",
+        caregiverRole: targetSession.caregiverRole,
+        caregiverName: targetSession.caregiverName,
+        familyPin: targetSession.familyPin,
+      })
+    );
+  };
 
   // Hydrate client state
   useEffect(() => {
@@ -110,14 +141,30 @@ export default function HomePage() {
     const savedSession = loadSession();
     setLastFamilySession(loadLastFamilySession());
     if (savedSession) {
+      sessionRef.current = savedSession;
       setSession(savedSession);
       const ws = cloudStorage.loadWorkspace(savedSession.familyCode);
       setWorkspace(ws);
+      if (!isDemoCode(savedSession.familyCode)) {
+        setSavedFamilies(
+          upsertSavedFamily({
+            familyCode: savedSession.familyCode,
+            babyName: ws.baby.name,
+            caregiverRole: savedSession.caregiverRole,
+            caregiverName: savedSession.caregiverName,
+            familyPin: savedSession.familyPin,
+          })
+        );
+      } else {
+        setSavedFamilies(loadSavedFamilies());
+      }
       if (isWorkspaceUnconfigured(ws)) {
         setNeedsProfileSetup(true);
         setActiveTab("family");
       }
       setPendingCount(cloudStorage.getPendingCount?.(savedSession.familyCode) ?? 0);
+    } else {
+      setSavedFamilies(loadSavedFamilies());
     }
     setSyncStatus(cloudStorage.getSyncStatus());
     setHydrated(true);
@@ -139,6 +186,15 @@ export default function HomePage() {
           setWorkspace(remoteWs);
           if (!isWorkspaceUnconfigured(remoteWs)) {
             setNeedsProfileSetup(false);
+          }
+          const activeSess = sessionRef.current;
+          if (
+            activeSess &&
+            !isDemoCode(remoteWs.familyCode) &&
+            normalizeFamilyCode(activeSess.familyCode) ===
+              normalizeFamilyCode(remoteWs.familyCode)
+          ) {
+            syncSavedFamilyEntry(activeSess, remoteWs.baby.name);
           }
           setPendingCount(cloudStorage.getPendingCount?.(familyCode) ?? 0);
         })
@@ -197,13 +253,17 @@ export default function HomePage() {
         setNightPref(loadNightModePref());
       } else if (e.key === STORAGE_KEYS.session) {
         const nextSession = loadSession();
+        sessionRef.current = nextSession;
         setSession(nextSession);
         setLastFamilySession(loadLastFamilySession());
+        setSavedFamilies(loadSavedFamilies());
         setWorkspace(
           nextSession ? cloudStorage.loadWorkspace(nextSession.familyCode) : null
         );
       } else if (e.key === STORAGE_KEYS.lastFamilySession) {
         setLastFamilySession(loadLastFamilySession());
+      } else if (e.key === STORAGE_KEYS.savedFamilies) {
+        setSavedFamilies(loadSavedFamilies());
       } else if (
         session &&
         e.key ===
@@ -248,14 +308,33 @@ export default function HomePage() {
 
   const handleEnter = (nextSession: CaregiverSession) => {
     saveSession(nextSession);
+    sessionRef.current = nextSession;
     setSession(nextSession);
     setLastFamilySession(loadLastFamilySession());
     const ws = cloudStorage.loadWorkspace(nextSession.familyCode);
     setWorkspace(ws);
+    syncSavedFamilyEntry(nextSession, ws.baby.name);
     const firstTime = isWorkspaceUnconfigured(ws);
     setNeedsProfileSetup(firstTime);
     setActiveTab(firstTime ? "family" : "now");
     setPendingCount(cloudStorage.getPendingCount?.(nextSession.familyCode) ?? 0);
+  };
+
+  const handleSwitchFamily = (
+    nextSession: CaregiverSession,
+    targetBabyName?: string
+  ) => {
+    cloudStorage.disconnectFamilyCloud?.();
+    handleEnter(nextSession);
+    setSwitcherOpen(false);
+    const displayName =
+      targetBabyName?.trim() || normalizeFamilyCode(nextSession.familyCode);
+    showToast(t(locale, "switcher.switchedToast", { name: displayName }));
+  };
+
+  const handleRemoveSavedFamily = (familyCode: string) => {
+    setSavedFamilies(removeSavedFamily(familyCode));
+    showToast(t(locale, "switcher.removedToast"));
   };
 
   const updateWorkspace = (updater: (prev: FamilyWorkspace) => FamilyWorkspace) => {
@@ -357,6 +436,9 @@ export default function HomePage() {
     }
     const nowIso = new Date().toISOString();
     updateWorkspace((prev) => ({ ...prev, baby, babyUpdatedAt: nowIso }));
+    if (session) {
+      syncSavedFamilyEntry(session, baby.name);
+    }
     if (needsProfileSetup) {
       setNeedsProfileSetup(false);
       setActiveTab("now");
@@ -440,6 +522,7 @@ export default function HomePage() {
   const handleLogout = () => {
     cloudStorage.disconnectFamilyCloud?.();
     saveSession(null);
+    sessionRef.current = null;
     setSession(null);
     setWorkspace(null);
     setActiveTab("now");
@@ -462,8 +545,10 @@ export default function HomePage() {
     };
     if (res.ok) {
       saveSession(nextSession);
+      sessionRef.current = nextSession;
       setSession(nextSession);
       setLastFamilySession(loadLastFamilySession());
+      syncSavedFamilyEntry(nextSession, workspace?.baby.name);
     }
     setSyncStatus(cloudStorage.getSyncStatus());
     setSyncError(cloudStorage.getLastSyncError?.() ?? null);
@@ -486,8 +571,10 @@ export default function HomePage() {
         familyPin: trimmed,
       };
       saveSession(nextSession);
+      sessionRef.current = nextSession;
       setSession(nextSession);
       setLastFamilySession(loadLastFamilySession());
+      syncSavedFamilyEntry(nextSession, workspace?.baby.name);
     }
     setSyncStatus(cloudStorage.getSyncStatus());
     setSyncError(cloudStorage.getLastSyncError?.() ?? null);
@@ -504,8 +591,10 @@ export default function HomePage() {
       caregiverRole: session.caregiverRole,
     };
     saveSession(nextSession);
+    sessionRef.current = nextSession;
     setSession(nextSession);
     setLastFamilySession(loadLastFamilySession());
+    syncSavedFamilyEntry(nextSession, workspace?.baby.name);
     setSyncStatus(cloudStorage.getSyncStatus());
     setSyncError(null);
     setPendingCount(0);
@@ -603,9 +692,12 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen max-w-md mx-auto flex flex-col relative">
+      {/* Compact Brand Header (scrolls naturally above sticky bar) */}
+      <BrandHeader variant="compact" locale={locale} nightMode={nightMode} />
+
       {/* Sticky Header */}
       <header
-        className="no-print sticky top-0 z-20 px-4 py-3 border-b border-border flex items-center justify-between backdrop-blur-md"
+        className="no-print sticky top-0 z-20 px-4 py-3 border-b border-border flex items-center justify-between gap-2 backdrop-blur-md"
         style={{
           backgroundColor: "color-mix(in srgb, var(--bg) 90%, transparent)",
         }}
@@ -630,7 +722,7 @@ export default function HomePage() {
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           {isSupabaseConfigured() &&
             !isDemoCode(workspace.familyCode) &&
             (Boolean(session.familyPin) || syncStatus === "offline") && (
@@ -664,6 +756,15 @@ export default function HomePage() {
                 )}
               </button>
             )}
+          <button
+            type="button"
+            onClick={() => setSwitcherOpen(true)}
+            aria-label={t(locale, "switcher.openBtn")}
+            title={t(locale, "switcher.openBtn")}
+            className="p-2 rounded-xl border border-border bg-surface text-ink hover:text-feed transition-colors"
+          >
+            <ArrowLeftRight className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={cycleNightPref}
@@ -795,8 +896,10 @@ export default function HomePage() {
             onDisconnectCloud={handleDisconnectCloud}
             onUpdateSession={(s) => {
               saveSession(s);
+              sessionRef.current = s;
               setSession(s);
               setLastFamilySession(loadLastFamilySession());
+              syncSavedFamilyEntry(s, workspace.baby.name);
             }}
             onUpdateBaby={handleUpdateBaby}
             onImportWorkspace={handleImportWorkspace}
@@ -805,7 +908,19 @@ export default function HomePage() {
             onToast={showToast}
           />
         )}
+
+        <BrandFooter locale={locale} className="mt-6" />
       </main>
+
+      <FamilySwitcherModal
+        open={switcherOpen}
+        locale={locale}
+        currentFamilyCode={workspace.familyCode}
+        savedFamilies={savedFamilies}
+        onClose={() => setSwitcherOpen(false)}
+        onSwitchFamily={handleSwitchFamily}
+        onRemoveFamily={handleRemoveSavedFamily}
+      />
 
       {/* Toast Notification */}
       {toast && (

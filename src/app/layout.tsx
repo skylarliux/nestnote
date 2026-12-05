@@ -11,9 +11,9 @@ const jakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "NestNote 暖巢记 · 宝宝节律与健康看板",
+  title: "爱贝记 iBabyLog · 轻记每刻，静候花开",
   description:
-    "极简专业的婴幼儿喂奶、排便、睡眠记录与节律预测工具，支持家庭专属码免注册与月嫂交接。",
+    "轻记每刻，静候花开。极简专业的婴幼儿喂奶、排便、睡眠记录与节律看板，支持多端实时同步、月嫂交接与离线记录。",
   manifest: "/manifest.json",
   icons: {
     icon: [
@@ -27,7 +27,10 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "NestNote",
+    title: "爱贝记",
+  },
+  other: {
+    "mobile-web-app-capable": "yes",
   },
 };
 

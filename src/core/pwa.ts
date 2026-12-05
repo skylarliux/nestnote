@@ -1,3 +1,5 @@
+import type { PwaInstallEnv } from "./types";
+
 export interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
@@ -32,6 +34,23 @@ export function isIosSafari(): boolean {
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
   return isIos && isSafari;
+}
+
+export function getPwaInstallEnvironment(): PwaInstallEnv {
+  if (isStandaloneMode()) return "standalone";
+  const ua = typeof navigator !== "undefined" ? (navigator.userAgent ?? "") : "";
+  if (/MicroMessenger|QQ\/|Weibo|DingTalk/i.test(ua)) return "wechat-inapp";
+  if (Boolean(deferredPrompt)) return "native-prompt";
+  const isIos =
+    /iPad|iPhone|iPod/.test(ua) ||
+    (typeof navigator !== "undefined" &&
+      navigator.platform === "MacIntel" &&
+      navigator.maxTouchPoints > 1);
+  if (isIos) {
+    return isIosSafari() ? "ios-safari" : "ios-other";
+  }
+  if (/Android/i.test(ua)) return "android-oem";
+  return "desktop-other";
 }
 
 export function getDeferredInstallPrompt(): BeforeInstallPromptEvent | null {

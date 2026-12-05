@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "NestNote 暖巢记",
-  "short_name": "NestNote",
-  "description": "Calm, pediatric-grade baby feeding, diaper & sleep tracker with rhythm prediction.",
+  "name": "爱贝记 iBabyLog",
+  "short_name": "爱贝记",
+  "description": "轻记每刻，静候花开。专为宝妈与月嫂设计的极简专业宝宝喂奶、排便、睡眠记录与节律看板。",
   "lang": "zh-CN",
   "start_url": "/",
   "scope": "/",
@@ -16,19 +16,31 @@
       "src": "/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
+    },
+    {
+      "src": "/icon-192-maskable.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

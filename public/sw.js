@@ -1,10 +1,13 @@
-const CACHE_NAME = "nestnote-shell-v3";
+const CACHE_NAME = "nestnote-shell-v4";
 const APP_SHELL_URLS = [
   "/",
   "/manifest.json",
   "/icon.svg",
   "/apple-touch-icon.png",
   "/icon-192.png",
+  "/icon-512.png",
+  "/brand-logo.png",
+  "/brand-logo-dark.png",
 ];
 
 self.addEventListener("install", (event) => {
