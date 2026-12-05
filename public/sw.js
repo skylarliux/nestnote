@@ -1,11 +1,12 @@
-const CACHE_NAME = "nestnote-shell-v4";
+const CACHE_NAME = "nestnote-shell-v5";
 const APP_SHELL_URLS = [
   "/",
   "/manifest.json",
+  "/favicon.ico",
   "/icon.svg",
-  "/apple-touch-icon.png",
-  "/icon-192.png",
-  "/icon-512.png",
+  "/ibabylog-apple-touch-icon.png",
+  "/ibabylog-icon-192.png",
+  "/ibabylog-icon-512.png",
   "/brand-logo.png",
   "/brand-logo-dark.png",
 ];
@@ -91,6 +92,32 @@ self.addEventListener("fetch", (event) => {
           return new Response("Offline", {
             status: 503,
             statusText: "Service Unavailable",
+          });
+        })
+    );
+    return;
+  }
+
+  // Manifest requests: Network-First so PWA name & shortcut icon updates apply immediately
+  if (url.pathname === "/manifest.json") {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok && response.type === "basic") {
+            const copy = response.clone();
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put("/manifest.json", copy))
+              .catch(() => {});
+          }
+          return response;
+        })
+        .catch(async () => {
+          const cached = await caches.match("/manifest.json");
+          if (cached) return cached;
+          return new Response("{}", {
+            status: 503,
+            headers: { "Content-Type": "application/manifest+json" },
           });
         })
     );

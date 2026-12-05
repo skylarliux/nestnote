@@ -4,6 +4,13 @@ All notable changes to **爱贝记 iBabyLog** (formerly **NestNote 暖巢记**) 
 
 ---
 
+## [v2.0.3-ibabylog] — 快捷方式图标全量替换为爱贝记 Logo 左侧图形并强制防缓存
+
+- **全新防缓存快捷方式图标组**：从 `爱贝记logo.png` 左侧图形提取生成 `public/ibabylog-icon-192.png`、`public/ibabylog-icon-512.png`、`public/ibabylog-apple-touch-icon.png` 及安全区 `public/ibabylog-icon-192-maskable.png`、`public/ibabylog-icon-512-maskable.png`，同步更新 `public/favicon.ico`（16/32/48px）与精确轮廓矢量图 `public/icon.svg`。
+- **强刷 Manifest 与 Service Worker 缓存**：`public/manifest.json` 全部切换至全新 `ibabylog-icon-*.png` URL（移除矢量兜底避免部分桌面读取旧 SVG）；`src/app/layout.tsx` 显式配置 `manifest: "/manifest.json?v=2"`、`shortcut` 与 `/icon.svg?v=2`；`public/sw.js` 升级至 `nestnote-shell-v5` 并将 `/manifest.json` 改为 Network-First，彻底清除浏览器与桌面残留旧图标缓存。
+
+---
+
 ## [v2.0.2-ibabylog] — 常驻「重新安装快捷方式」按钮与分步重装说明
 
 - **一键安装 / 重装按钮与兜底高亮 (`FamilyTab.tsx`)**：展开后的 PWA 卡片在所有环境下均直接展示「重新安装 / 添加桌面快捷方式」按钮；若浏览器因残留记录未弹出原生安装框（`unavailable`），自动提示并高亮下方的「删掉快捷方式后如何重新生成」分步指引框（浏览器菜单直装与彻底卸载残留后刷新重装路径）。
