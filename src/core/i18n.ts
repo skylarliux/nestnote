@@ -298,6 +298,10 @@ const zh = {
   "pwa.desktopGuide": "电脑浏览器：点击右上角菜单「⋮ / ···」→「安装应用 / 将此站点安装为应用」。若之前安装过但删了桌面图标，请先在地址栏打开 chrome://apps（或 edge://apps）卸载旧应用后刷新即可重装。",
   "pwa.standaloneGuide": "当前已在桌面独立应用模式运行。若后续误删了桌面快捷方式，用浏览器重新打开本网址，通过浏览器菜单「添加到主屏幕 / 安装应用」或先在系统应用管理中卸载残留后即可重装。",
   "pwa.reinstallHint": "删掉图标后没弹出按钮？浏览器可能仍记为已安装：请直接用浏览器菜单「安装应用 / 添加到桌面」，或先在系统应用管理（电脑为 chrome://apps 或 edge://apps）卸载旧记录后刷新。",
+  "pwa.reinstallBtn": "重新安装 / 添加桌面快捷方式",
+  "pwa.reinstallManualToast": "浏览器未自动弹窗，请按下方步骤手动添加或先卸载旧应用后刷新",
+  "pwa.reinstallTitle": "删掉快捷方式后如何重新生成",
+  "pwa.reinstallSteps": "① 直接打开浏览器菜单（⋮ / ··· / ≡）→「安装应用」或「添加到主屏幕 / 添加到桌面」；② 若浏览器仍认为已安装且无安装选项，先彻底卸载残留（电脑打开 chrome://apps 或 edge://apps 卸载；安卓到 设置 → 应用管理 卸载「爱贝记/暖巢记」），然后刷新本页即可重新安装。",
 
   // Phase 2: Cloud Realtime Sync
   "onboard.badgeCloud": "离线优先 · 支持实时云同步",
@@ -678,6 +682,10 @@ const en: Record<TranslationKey, string> = {
   "pwa.desktopGuide": "Desktop browser: open the menu (⋮ / ···) → \"Install App\" / \"Install this site as an app\". If you deleted an older shortcut, uninstall the existing web app at chrome://apps (or edge://apps) and reload to reinstall.",
   "pwa.standaloneGuide": "You are currently running in installed standalone mode. If you later delete the shortcut, reopen this URL in your browser and use \"Add to Home Screen / Install App\" (or uninstall any leftover entry in system Apps first).",
   "pwa.reinstallHint": "Deleted the shortcut and no prompt appears? Your browser may still treat it as installed: use the browser menu's \"Install App / Add to Home Screen\", or uninstall the old entry in Apps (chrome://apps or edge://apps on desktop) and reload.",
+  "pwa.reinstallBtn": "Reinstall / Add Home Screen Shortcut",
+  "pwa.reinstallManualToast": "Browser did not auto-prompt — follow the steps below to add or reinstall",
+  "pwa.reinstallTitle": "How to recreate the shortcut after deleting it",
+  "pwa.reinstallSteps": "1) Open your browser menu (⋮ / ··· / ≡) → \"Install App\" or \"Add to Home Screen\"; 2) If your browser still treats it as installed, uninstall the leftover app first (desktop: chrome://apps or edge://apps; Android: Settings → Apps → uninstall iBabyLog/NestNote), then reload this page to reinstall.",
 
   // Phase 2: Cloud Realtime Sync
   "onboard.badgeCloud": "Local-First · Realtime Cloud Sync",

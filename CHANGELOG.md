@@ -4,6 +4,12 @@ All notable changes to **爱贝记 iBabyLog** (formerly **NestNote 暖巢记**) 
 
 ---
 
+## [v2.0.2-ibabylog] — 常驻「重新安装快捷方式」按钮与分步重装说明
+
+- **一键安装 / 重装按钮与兜底高亮 (`FamilyTab.tsx`)**：展开后的 PWA 卡片在所有环境下均直接展示「重新安装 / 添加桌面快捷方式」按钮；若浏览器因残留记录未弹出原生安装框（`unavailable`），自动提示并高亮下方的「删掉快捷方式后如何重新生成」分步指引框（浏览器菜单直装与彻底卸载残留后刷新重装路径）。
+
+---
+
 ## [v2.0.1-ibabylog] — 家庭档案底部常驻手动安装 / 重装引导入口
 
 - **常驻轻量入口 (`FamilyTab.tsx`)**：在「家庭档案」底部增加 `no-print` 轻量展开入口（「添加到桌面 / 删掉图标后如何重装」），即使此前已关闭提醒、已安装独立模式、在电脑端浏览器或误删桌面图标后未再触发 `beforeinstallprompt`，也可随时点开查看对应环境（桌面 Chrome/Edge `chrome://apps` / `edge://apps`、独立应用模式、Android/华为荣耀权限、iOS Safari/非 Safari、微信内置浏览器）的手动安装与重装说明。

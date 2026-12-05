@@ -137,6 +137,7 @@ export function FamilyTab({
   const [pwaEnv, setPwaEnv] = useState<PwaInstallEnv>("desktop-other");
   const [pwaDismissed, setPwaDismissed] = useState(true);
   const [pwaExpandedManually, setPwaExpandedManually] = useState(false);
+  const [highlightReinstallSteps, setHighlightReinstallSteps] = useState(false);
 
   useEffect(() => {
     const env = getPwaInstallEnvironment();
@@ -450,7 +451,12 @@ export function FamilyTab({
     if (outcome === "accepted") {
       setPwaEnv("standalone");
       setPwaDismissed(true);
+      setPwaExpandedManually(false);
+      setHighlightReinstallSteps(false);
       onToast(t(locale, "pwa.installedToast"));
+    } else if (outcome === "unavailable") {
+      setHighlightReinstallSteps(true);
+      onToast(t(locale, "pwa.reinstallManualToast"));
     }
   };
 
@@ -1178,6 +1184,7 @@ export function FamilyTab({
                   dismissPwaGuide();
                   setPwaDismissed(true);
                   setPwaExpandedManually(false);
+                  setHighlightReinstallSteps(false);
                 }}
                 aria-label={t(locale, "pwa.dismiss")}
                 className="p-1 rounded-lg text-ink-muted hover:text-ink"
@@ -1188,16 +1195,15 @@ export function FamilyTab({
             <p className="text-xs leading-relaxed text-ink-muted">
               {t(locale, "pwa.installDesc")}
             </p>
-            {pwaEnv === "native-prompt" ? (
-              <button
-                type="button"
-                onClick={handleInstallPwa}
-                className="w-full py-2.5 rounded-xl text-xs font-semibold border border-feed bg-feed-soft text-feed flex items-center justify-center gap-1.5"
-              >
-                <Download className="w-3.5 h-3.5" />
-                {t(locale, "pwa.installBtn")}
-              </button>
-            ) : (
+            <button
+              type="button"
+              onClick={handleInstallPwa}
+              className="w-full py-2.5 rounded-xl text-xs font-semibold border border-feed bg-feed-soft text-feed flex items-center justify-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {t(locale, pwaEnv === "native-prompt" ? "pwa.installBtn" : "pwa.reinstallBtn")}
+            </button>
+            {pwaEnv !== "native-prompt" && (
               <div className="text-[11px] leading-relaxed px-3 py-2 rounded-xl bg-bg border border-border text-ink-muted">
                 {pwaEnv === "ios-safari"
                   ? t(locale, "pwa.iosGuide")
@@ -1212,11 +1218,20 @@ export function FamilyTab({
                   : t(locale, "pwa.desktopGuide")}
               </div>
             )}
-            {(pwaEnv === "native-prompt" || pwaEnv === "android-oem") && (
+            <div
+              className={`rounded-xl px-3 py-2.5 border space-y-1 transition-colors ${
+                highlightReinstallSteps
+                  ? "border-feed bg-feed-soft"
+                  : "border-border bg-bg"
+              }`}
+            >
+              <div className="text-[11px] font-semibold text-ink">
+                {t(locale, "pwa.reinstallTitle")}
+              </div>
               <p className="text-[11px] leading-relaxed text-ink-muted">
-                {t(locale, "pwa.reinstallHint")}
+                {t(locale, "pwa.reinstallSteps")}
               </p>
-            )}
+            </div>
           </section>
         ) : (
           <button
