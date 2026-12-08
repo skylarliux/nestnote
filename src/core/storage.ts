@@ -56,6 +56,90 @@ export const STORAGE_KEYS = {
   syncCursorPrefix: SYNC_CURSOR_PREFIX,
 } as const;
 
+export const MAX_EDIT_HISTORY_ENTRIES = 20;
+
+export function capEditHistory(
+  entries?: ActivityEditEntry[]
+): ActivityEditEntry[] | undefined {
+  if (!entries || entries.length === 0) return undefined;
+  return entries.slice(0, MAX_EDIT_HISTORY_ENTRIES);
+}
+
+export type StorageErrorKind = "quota_exceeded" | "storage_error";
+
+const storageErrorListeners = new Set<(kind: StorageErrorKind) => void>();
+
+export function subscribeStorageError(
+  listener: (kind: StorageErrorKind) => void
+): () => void {
+  storageErrorListeners.add(listener);
+  return () => {
+    storageErrorListeners.delete(listener);
+  };
+}
+
+function isQuotaExceededError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { name?: string; code?: number };
+  return (
+    e.name === "QuotaExceededError" ||
+    e.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+    e.code === 22 ||
+    e.code === 1014
+  );
+}
+
+function purgeOldLocalBackups(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const backupKeys: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith(BACKUP_PREFIX)) {
+        backupKeys.push(k);
+      }
+    }
+    if (backupKeys.length === 0) return false;
+    for (const k of backupKeys) {
+      window.localStorage.removeItem(k);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Fault-tolerant localStorage.setItem wrapper.
+ * On QuotaExceededError, attempts to free local backup ring-buffer entries and retry once;
+ * if still full, notifies subscribers instead of throwing and crashing the React tree.
+ */
+export function safeSetItem(key: string, value: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    window.localStorage.setItem(key, value);
+    return true;
+  } catch (err) {
+    if (isQuotaExceededError(err) && purgeOldLocalBackups()) {
+      try {
+        window.localStorage.setItem(key, value);
+        return true;
+      } catch (retryErr) {
+        const kind: StorageErrorKind = isQuotaExceededError(retryErr)
+          ? "quota_exceeded"
+          : "storage_error";
+        storageErrorListeners.forEach((fn) => fn(kind));
+        return false;
+      }
+    }
+    const kind: StorageErrorKind = isQuotaExceededError(err)
+      ? "quota_exceeded"
+      : "storage_error";
+    storageErrorListeners.forEach((fn) => fn(kind));
+    return false;
+  }
+}
+
 /**
  * StorageAdapter interface:
  * Phase 1 uses LocalStorageAdapter (local-first, offline-ready).
@@ -168,25 +252,21 @@ export class LocalStorageAdapter implements StorageAdapter {
       const raw = window.localStorage.getItem(WORKSPACE_PREFIX + code);
       if (raw) {
         try {
-          const parsed = JSON.parse(raw) as FamilyWorkspace;
-          if (
-            parsed.activeTimer &&
-            parsed.activeTimer.type !== "sleep" &&
-            parsed.activeTimer.type !== "breast"
-          ) {
-            parsed.activeTimer = null;
-          }
-          if (Array.isArray(parsed.activities)) {
-            const pruned = pruneExpiredTombstones(parsed.activities);
-            if (pruned.length !== parsed.activities.length) {
-              parsed.activities = pruned;
-              window.localStorage.setItem(
-                WORKSPACE_PREFIX + code,
-                JSON.stringify(parsed)
-              );
+          const parsed: unknown = JSON.parse(raw);
+          const sanitized = sanitizeLocalWorkspace(parsed, code);
+          if (sanitized) {
+            const pruned = pruneExpiredTombstones(sanitized.activities);
+            const changed =
+              pruned.length !== sanitized.activities.length ||
+              (isPlainRecord(parsed) &&
+                Array.isArray(parsed.activities) &&
+                parsed.activities.length !== sanitized.activities.length);
+            if (changed) {
+              sanitized.activities = pruned;
+              safeSetItem(WORKSPACE_PREFIX + code, JSON.stringify(sanitized));
             }
+            return sanitized;
           }
-          return parsed;
         } catch {
           // fallback below
         }
@@ -219,7 +299,7 @@ export class LocalStorageAdapter implements StorageAdapter {
   saveWorkspace(ws: FamilyWorkspace): void {
     if (typeof window === "undefined") return;
     const code = normalizeFamilyCode(ws.familyCode);
-    window.localStorage.setItem(
+    safeSetItem(
       WORKSPACE_PREFIX + code,
       JSON.stringify({ ...ws, updatedAt: new Date().toISOString() })
     );
@@ -288,10 +368,7 @@ export function saveLastFamilySession(session: CaregiverSession | null): void {
     caregiverRole: session.caregiverRole,
     ...(session.familyPin?.trim() ? { familyPin: session.familyPin.trim() } : {}),
   };
-  window.localStorage.setItem(
-    LAST_FAMILY_SESSION_KEY,
-    JSON.stringify(normalized)
-  );
+  safeSetItem(LAST_FAMILY_SESSION_KEY, JSON.stringify(normalized));
 }
 
 export function saveSession(session: CaregiverSession | null): void {
@@ -299,7 +376,7 @@ export function saveSession(session: CaregiverSession | null): void {
   if (!session) {
     window.localStorage.removeItem(SESSION_KEY);
   } else {
-    window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    safeSetItem(SESSION_KEY, JSON.stringify(session));
     if (!isDemoCode(session.familyCode)) {
       saveLastFamilySession(session);
     }
@@ -314,7 +391,7 @@ export function loadLocale(): Locale {
 
 export function saveLocale(locale: Locale): void {
   if (typeof window === "undefined") return;
-  window.localStorage.setItem(LOCALE_KEY, locale);
+  safeSetItem(LOCALE_KEY, locale);
 }
 
 export function loadNightModePref(): NightModePref {
@@ -327,7 +404,7 @@ export function loadNightModePref(): NightModePref {
 
 export function saveNightModePref(pref: NightModePref): void {
   if (typeof window === "undefined") return;
-  window.localStorage.setItem(NIGHT_KEY, pref);
+  safeSetItem(NIGHT_KEY, pref);
 }
 
 export function resolveNightMode(
@@ -364,7 +441,7 @@ export function loadFeedModePreference(): "breast" | "bottle" {
 
 export function saveFeedModePreference(mode: "breast" | "bottle"): void {
   if (typeof window === "undefined") return;
-  window.localStorage.setItem(FEED_MODE_KEY, mode);
+  safeSetItem(FEED_MODE_KEY, mode);
 }
 
 export function loadMinimalModePref(): boolean {
@@ -374,7 +451,7 @@ export function loadMinimalModePref(): boolean {
 
 export function saveMinimalModePref(enabled: boolean): void {
   if (typeof window === "undefined") return;
-  window.localStorage.setItem(MINIMAL_MODE_KEY, enabled ? "1" : "0");
+  safeSetItem(MINIMAL_MODE_KEY, enabled ? "1" : "0");
 }
 
 const MAX_SAVED_FAMILIES = 20;
@@ -476,7 +553,7 @@ export function upsertSavedFamily(
     .sort((a, b) => Date.parse(b.lastUsedAt) - Date.parse(a.lastUsedAt))
     .slice(0, MAX_SAVED_FAMILIES);
 
-  window.localStorage.setItem(SAVED_FAMILIES_KEY, JSON.stringify(next));
+  safeSetItem(SAVED_FAMILIES_KEY, JSON.stringify(next));
   return next;
 }
 
@@ -484,7 +561,7 @@ export function removeSavedFamily(familyCode: string): SavedFamilyEntry[] {
   if (typeof window === "undefined") return [];
   const code = normalizeFamilyCode(familyCode);
   const next = loadSavedFamilies().filter((item) => item.familyCode !== code);
-  window.localStorage.setItem(SAVED_FAMILIES_KEY, JSON.stringify(next));
+  safeSetItem(SAVED_FAMILIES_KEY, JSON.stringify(next));
   return next;
 }
 
@@ -871,7 +948,7 @@ export function validateActivityEvent(raw: unknown): ActivityEvent | null {
         });
       }
     }
-    if (validEntries.length > 0) editHistory = validEntries;
+    if (validEntries.length > 0) editHistory = capEditHistory(validEntries);
   }
 
   return {
@@ -989,6 +1066,65 @@ export function validateAndNormalizeWorkspace(
     ...(handoverUpdatedAt ? { handoverUpdatedAt } : {}),
     updatedAt: isValidIsoDate(rawUpdatedAt)
       ? rawUpdatedAt
+      : new Date().toISOString(),
+  };
+}
+
+/**
+ * Resilient localStorage loader validation:
+ * Unlike strict import validation (which rejects the whole file on any bad row),
+ * this preserves all valid activities while stripping corrupted entries or fields
+ * so legacy/damaged local data never crashes the UI.
+ */
+export function sanitizeLocalWorkspace(
+  raw: unknown,
+  fallbackCode: string
+): FamilyWorkspace | null {
+  if (!isPlainRecord(raw)) return null;
+
+  const baby = validateBabyProfile(raw.baby) ?? {
+    name: "宝宝",
+    birthDate: new Date(Date.now() - 45 * 86_400_000)
+      .toISOString()
+      .slice(0, 10),
+    weightKg: 4.8,
+    feedingPreference: "mixed" as const,
+  };
+
+  const activities: ActivityEvent[] = [];
+  if (Array.isArray(raw.activities)) {
+    for (const item of raw.activities) {
+      const valid = validateActivityEvent(item);
+      if (valid) activities.push(valid);
+    }
+  }
+
+  const familyCode =
+    typeof raw.familyCode === "string" && normalizeFamilyCode(raw.familyCode)
+      ? normalizeFamilyCode(raw.familyCode)
+      : normalizeFamilyCode(fallbackCode);
+
+  const babyUpdatedAt = isValidIsoDate(raw.babyUpdatedAt)
+    ? raw.babyUpdatedAt
+    : undefined;
+  const timerUpdatedAt = isValidIsoDate(raw.timerUpdatedAt)
+    ? raw.timerUpdatedAt
+    : undefined;
+  const handoverUpdatedAt = isValidIsoDate(raw.handoverUpdatedAt)
+    ? raw.handoverUpdatedAt
+    : undefined;
+
+  return {
+    familyCode,
+    baby,
+    ...(babyUpdatedAt ? { babyUpdatedAt } : {}),
+    activities,
+    activeTimer: validateActiveTimer(raw.activeTimer),
+    ...(timerUpdatedAt ? { timerUpdatedAt } : {}),
+    handoverNote: validateHandoverNote(raw.handoverNote),
+    ...(handoverUpdatedAt ? { handoverUpdatedAt } : {}),
+    updatedAt: isValidIsoDate(raw.updatedAt)
+      ? raw.updatedAt
       : new Date().toISOString(),
   };
 }

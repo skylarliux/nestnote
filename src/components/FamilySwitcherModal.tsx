@@ -115,7 +115,9 @@ export function FamilySwitcherModal({
     }
     setErrorMsg(null);
     const defaultName =
-      role === "nanny" && locale === "zh" ? "李阿姨" : t(locale, `role.${role}`);
+      role === "nanny"
+        ? t(locale, "role.nannyDefaultName")
+        : t(locale, `role.${role}`);
     const displayName = nameDraft.trim() || defaultName;
     onSwitchFamily({
       familyCode: code,

@@ -72,3 +72,56 @@ export function generateActivityId(): string {
       : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   return `act-${uuid}`;
 }
+
+// ---------------------------------------------------------------------------
+// Server clock offset correction (prevents client clock skew from breaking LWW)
+// ---------------------------------------------------------------------------
+
+const MAX_CLOCK_OFFSET_MS = 365 * 86_400_000;
+const CLOCK_OFFSET_DEADBAND_MS = 1500;
+
+let serverClockOffsetMs = 0;
+
+/**
+ * Update the estimated offset (serverTime - clientTime) from a trusted server timestamp.
+ * Uses request midpoint when requestStartedAtMs is provided to discount network RTT.
+ */
+export function updateServerClockOffset(
+  serverTimeIso: string | undefined,
+  requestStartedAtMs?: number
+): void {
+  if (!serverTimeIso) return;
+  const serverMs = Date.parse(serverTimeIso);
+  if (Number.isNaN(serverMs)) return;
+
+  const nowMs = Date.now();
+  const clientRefMs =
+    typeof requestStartedAtMs === "number" &&
+    Number.isFinite(requestStartedAtMs) &&
+    requestStartedAtMs <= nowMs
+      ? Math.round((requestStartedAtMs + nowMs) / 2)
+      : nowMs;
+
+  const delta = serverMs - clientRefMs;
+  if (!Number.isFinite(delta) || Math.abs(delta) > MAX_CLOCK_OFFSET_MS) return;
+
+  serverClockOffsetMs = Math.abs(delta) < CLOCK_OFFSET_DEADBAND_MS ? 0 : delta;
+}
+
+export function getServerClockOffsetMs(): number {
+  return serverClockOffsetMs;
+}
+
+export function resetServerClockOffset(): void {
+  serverClockOffsetMs = 0;
+}
+
+/** Current epoch ms adjusted by the latest server clock offset */
+export function getSyncedNowMs(): number {
+  return Date.now() + serverClockOffsetMs;
+}
+
+/** Current ISO timestamp adjusted by the latest server clock offset (use for LWW metadata) */
+export function getSyncedNowIso(): string {
+  return new Date(getSyncedNowMs()).toISOString();
+}

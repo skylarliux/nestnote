@@ -9,13 +9,15 @@ import type { ActiveTimer, Locale } from "@/core/types";
 interface ActiveTimerBannerProps {
   locale: Locale;
   activeTimer: ActiveTimer;
-  onSelectPanel: () => void;
+  hint?: string;
+  onSelectPanel?: () => void;
   onFinishSave: () => void;
 }
 
 export function ActiveTimerBanner({
   locale,
   activeTimer,
+  hint,
   onSelectPanel,
   onFinishSave,
 }: ActiveTimerBannerProps) {
@@ -52,12 +54,17 @@ export function ActiveTimerBanner({
               ? `${t(locale, "log.breastActive")}${sideLabel ? ` · ${sideLabel}` : ""}`
               : t(locale, "pred.basisSleeping")}
           </div>
-          <div className="text-[11px] text-ink-muted tabular-nums">
-            {t(locale, isBreast ? "log.breastStartedAt" : "log.startedAt", {
-              time: formatClock(activeTimer.startedAt),
-            })}
+            <div className="text-[11px] text-ink-muted tabular-nums">
+              {t(locale, isBreast ? "log.breastStartedAt" : "log.startedAt", {
+                time: formatClock(activeTimer.startedAt),
+              })}
+            </div>
+            {hint && (
+              <div className="text-[11px] font-semibold text-caution mt-0.5">
+                {hint}
+              </div>
+            )}
           </div>
-        </div>
       </button>
       <button
         type="button"

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Baby, Droplets, Moon, Pencil, Trash2 } from "lucide-react";
+import { Baby, Check, Droplets, Moon, Pencil, Sun, Trash2 } from "lucide-react";
 import { ActivityEditModal } from "@/components/ActivityEditModal";
 import { describeActivity, getLatestActivities } from "@/core/activity";
 import { t, type TranslationKey } from "@/core/i18n";
@@ -11,13 +11,21 @@ import {
   formatDurationMinutes,
   toLocalDateString,
 } from "@/core/time";
-import type { ActivityEvent, ActivityType, Locale } from "@/core/types";
+import type {
+  ActiveTimer,
+  ActivityEvent,
+  ActivityType,
+  Locale,
+} from "@/core/types";
 
 interface TimelineTabProps {
   locale: Locale;
   activities: ActivityEvent[];
+  activeTimer?: ActiveTimer | null;
   onUpdate: (event: ActivityEvent) => void;
   onDelete: (id: string) => void;
+  onFinishActiveTimer?: () => void;
+  onGoToActiveTimer?: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -82,8 +90,11 @@ function getTimelineTitleAndMetric(
 export function TimelineTab({
   locale,
   activities,
+  activeTimer,
   onUpdate,
   onDelete,
+  onFinishActiveTimer,
+  onGoToActiveTimer,
   onToast,
 }: TimelineTabProps) {
   const [filter, setFilter] = useState<"all" | ActivityType>("all");
@@ -137,6 +148,13 @@ export function TimelineTab({
     return start;
   };
 
+  const showActiveInTimeline = Boolean(
+    activeTimer &&
+      (filter === "all" ||
+        (filter === "sleep" && activeTimer.type === "sleep") ||
+        (filter === "feeding" && activeTimer.type === "breast"))
+  );
+
   return (
     <div className="space-y-4 pb-6">
       {/* Elapsed Since Last Activity Strip */}
@@ -146,7 +164,9 @@ export function TimelineTab({
             {t(locale, "time.lastFeed")}
           </div>
           <div className="text-sm font-bold mt-1 tabular-nums text-feed">
-            {formatAgo(locale, lastFeed?.startAt)}
+            {activeTimer?.type === "breast"
+              ? t(locale, "log.breastActive")
+              : formatAgo(locale, lastFeed?.startAt)}
           </div>
         </div>
         <div className="rounded-2xl p-3 border border-border bg-surface">
@@ -162,7 +182,9 @@ export function TimelineTab({
             {t(locale, "time.lastSleep")}
           </div>
           <div className="text-sm font-bold mt-1 tabular-nums text-sleep">
-            {formatAgo(locale, lastSleep?.endAt ?? lastSleep?.startAt)}
+            {activeTimer?.type === "sleep"
+              ? t(locale, "log.sleepingNow")
+              : formatAgo(locale, lastSleep?.endAt ?? lastSleep?.startAt)}
           </div>
         </div>
       </div>
@@ -200,11 +222,107 @@ export function TimelineTab({
         )}
       </div>
 
+      {/* Ongoing Active Timer Card (prevents unfinished sleep/breastfeed from looking "missing") */}
+      {showActiveInTimeline && activeTimer && (
+        <div
+          className={`rounded-2xl p-3.5 border flex items-center justify-between gap-2.5 ${
+            activeTimer.type === "breast"
+              ? "bg-feed-soft border-feed"
+              : "bg-sleep-soft border-sleep"
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                activeTimer.type === "breast"
+                  ? "bg-feed text-white"
+                  : "bg-sleep text-white"
+              }`}
+            >
+              {activeTimer.type === "breast" ? (
+                <Baby className="w-4 h-4" />
+              ) : (
+                <Moon className="w-4 h-4" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={`text-xs font-bold truncate ${
+                    activeTimer.type === "breast" ? "text-feed" : "text-sleep"
+                  }`}
+                >
+                  {activeTimer.type === "breast"
+                    ? `${t(locale, "log.breastActive")}${
+                        activeTimer.side
+                          ? ` · ${t(
+                              locale,
+                              `log.side.${activeTimer.side}` as TranslationKey
+                            )}`
+                          : ""
+                      }`
+                    : t(locale, "pred.basisSleeping")}
+                </span>
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded-md font-semibold shrink-0 text-white ${
+                    activeTimer.type === "breast" ? "bg-feed" : "bg-sleep"
+                  }`}
+                >
+                  {t(locale, "time.activeNowTag")}
+                </span>
+              </div>
+              <div className="text-[11px] text-ink-muted tabular-nums mt-0.5">
+                {t(
+                  locale,
+                  activeTimer.type === "breast"
+                    ? "log.breastStartedAt"
+                    : "log.startedAt",
+                  { time: formatClock(activeTimer.startedAt) }
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onGoToActiveTimer && (
+              <button
+                type="button"
+                onClick={onGoToActiveTimer}
+                className="px-2.5 py-2 rounded-xl border border-border bg-surface text-xs font-medium text-ink"
+              >
+                {t(locale, "time.goToAdjust")}
+              </button>
+            )}
+            {onFinishActiveTimer && (
+              <button
+                type="button"
+                onClick={onFinishActiveTimer}
+                className={`px-3 py-2 rounded-xl text-xs font-semibold text-white flex items-center gap-1 active:opacity-90 ${
+                  activeTimer.type === "breast" ? "bg-feed" : "bg-sleep"
+                }`}
+              >
+                {activeTimer.type === "breast" ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <Sun className="w-3.5 h-3.5" />
+                )}
+                {t(
+                  locale,
+                  activeTimer.type === "breast" ? "log.endBreast" : "log.wakeUp"
+                )}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Grouped Activity List */}
       {grouped.length === 0 ? (
-        <div className="rounded-2xl p-8 text-center text-sm border border-border bg-surface text-ink-muted">
-          {t(locale, "time.empty")}
-        </div>
+        !showActiveInTimeline && (
+          <div className="rounded-2xl p-8 text-center text-sm border border-border bg-surface text-ink-muted">
+            {t(locale, "time.empty")}
+          </div>
+        )
       ) : (
         <div className="space-y-4">
           {grouped.slice(0, visibleDays).map(([day, items]) => (

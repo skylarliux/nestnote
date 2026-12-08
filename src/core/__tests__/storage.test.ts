@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  LocalStorageAdapter,
+  MAX_EDIT_HISTORY_ENTRIES,
   STORAGE_KEYS,
+  capEditHistory,
   decodeSyncSnapshotAsync,
   encodeSyncSnapshotAsync,
   generateFamilyCode,
@@ -12,7 +15,9 @@ import {
   pruneExpiredTombstones,
   removeSavedFamily,
   resolveNightMode,
+  safeSetItem,
   saveMinimalModePref,
+  subscribeStorageError,
   upsertSavedFamily,
 } from "../storage";
 import type { ActivityEvent, FamilyWorkspace } from "../types";
@@ -515,5 +520,96 @@ describe("minimal mode & saved families storage", () => {
     );
 
     expect(loadSavedFamilies().map((e) => e.familyCode)).toEqual(["REAL-01"]);
+  });
+});
+
+describe("storage hardening (safeSetItem, editHistory cap, loadWorkspace validation)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("caps editHistory to MAX_EDIT_HISTORY_ENTRIES", () => {
+    const entries = Array.from({ length: 35 }, (_, i) => ({
+      editedAt: `2026-12-05T00:${String(i).padStart(2, "0")}:00.000Z`,
+      editorName: "妈妈",
+      editorRole: "mom" as const,
+      summary: `edit ${i}`,
+    }));
+    const capped = capEditHistory(entries);
+    expect(capped).toHaveLength(MAX_EDIT_HISTORY_ENTRIES);
+    expect(capped?.[0].summary).toBe("edit 0");
+    expect(capEditHistory([])).toBeUndefined();
+  });
+
+  it("catches QuotaExceededError in safeSetItem and notifies listeners without throwing", () => {
+    const quotaErr = Object.assign(new Error("Quota exceeded"), {
+      name: "QuotaExceededError",
+      code: 22,
+    });
+    vi.stubGlobal("window", {
+      localStorage: {
+        length: 0,
+        key: () => null,
+        getItem: () => null,
+        removeItem: vi.fn(),
+        setItem: vi.fn(() => {
+          throw quotaErr;
+        }),
+      },
+    });
+
+    const received: string[] = [];
+    const unsub = subscribeStorageError((kind) => received.push(kind));
+    const ok = safeSetItem("test-key", "huge-payload");
+    unsub();
+
+    expect(ok).toBe(false);
+    expect(received).toEqual(["quota_exceeded"]);
+  });
+
+  it("sanitizes corrupted activities and invalid timers in loadWorkspace while preserving valid records", () => {
+    const store = new Map<string, string>();
+    store.set(
+      STORAGE_KEYS.workspacePrefix + "SAFE2026",
+      JSON.stringify({
+        familyCode: "SAFE2026",
+        baby: {
+          name: "暖暖",
+          birthDate: "2026-09-01",
+          feedingPreference: "mixed",
+        },
+        activeTimer: { type: "invalid_type", startedAt: "2026-12-05T08:00:00.000Z" },
+        activities: [
+          {
+            id: "act-good",
+            type: "feeding",
+            startAt: "2026-12-05T08:00:00.000Z",
+            caregiverName: "妈妈",
+            caregiverRole: "mom",
+            feeding: { method: "bottle", amountMl: 110 },
+          },
+          { id: "", type: "broken", startAt: "not-a-date" },
+          null,
+        ],
+        updatedAt: "2026-12-05T08:00:00.000Z",
+      })
+    );
+
+    vi.stubGlobal("window", {
+      localStorage: {
+        length: store.size,
+        key: (i: number) => Array.from(store.keys())[i] ?? null,
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+    });
+
+    const adapter = new LocalStorageAdapter();
+    const ws = adapter.loadWorkspace("SAFE2026");
+    expect(ws.activeTimer).toBeNull();
+    expect(ws.activities).toHaveLength(1);
+    expect(ws.activities[0].id).toBe("act-good");
   });
 });

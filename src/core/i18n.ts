@@ -125,6 +125,8 @@ const zh = {
   "log.wake.noise": "环境吵醒",
   "sleep.discardActive": "取消本次入睡记录",
   "sleep.discardConfirm": "确认取消",
+  "sleep.loggedDiaperHint": "刚记录了排便，宝宝是否已经醒了？",
+  "sleep.loggedFeedHint": "刚记录了喂奶，宝宝是否已经醒了？",
 
   // Quick Parse Preview
   "log.previewTitle": "已解析，确认或微调后保存",
@@ -160,6 +162,8 @@ const zh = {
   "time.editTitle": "编辑记录",
   "time.saveChanges": "保存修改",
   "time.tapToEdit": "点击任意记录可编辑时间与详情",
+  "time.activeNowTag": "进行中",
+  "time.goToAdjust": "调整",
 
   // Health Dashboard
   "health.title": "健康状态看板",
@@ -338,6 +342,15 @@ const zh = {
   "sync.error.weak_pin": "同步口令需至少 6 位，且同时包含字母和数字。",
   "sync.error.network": "网络连接不稳定，记录已安全保存在本机，联网后将自动重试。",
   "sync.error.unauthorized": "云端同步权限受限，请检查 Supabase 配置。",
+  "sync.error.rate_limited": "口令尝试次数过多，请稍后再试。",
+  "sync.error.payload_too_large": "单次同步数据量过大，请导出备份或精简备注后重试。",
+  "storage.quotaExceeded": "本机浏览器存储空间已满，请前往「家庭」页导出 JSON 备份。",
+  "storage.writeError": "本机存储写入受限，请检查浏览器隐私模式或及时导出备份。",
+  "baby.defaultName": "宝宝",
+  "role.nannyDefaultName": "李阿姨",
+  "family.handoverHeader": "【{name} 交接摘要 · {code}】",
+  "a11y.toggleLanguage": "切换中英文语言",
+  "a11y.syncStatus": "云端同步状态",
 
   // Demo Mode Banner
   "demo.bannerText": "当前为体验演示数据",
@@ -516,6 +529,8 @@ const en: Record<TranslationKey, string> = {
   "log.wake.noise": "Noise / Env",
   "sleep.discardActive": "Cancel Sleep Tracking",
   "sleep.discardConfirm": "Confirm Cancel",
+  "sleep.loggedDiaperHint": "Diaper just logged — is baby awake now?",
+  "sleep.loggedFeedHint": "Feed just logged — is baby awake now?",
 
   "log.previewTitle": "Parsed — confirm or adjust",
   "log.parsedBatchCount": "Parsed {count} entries — confirm to save",
@@ -548,6 +563,8 @@ const en: Record<TranslationKey, string> = {
   "time.editTitle": "Edit Entry",
   "time.saveChanges": "Save Changes",
   "time.tapToEdit": "Tap any entry to edit time or details",
+  "time.activeNowTag": "In progress",
+  "time.goToAdjust": "Adjust",
 
   "health.title": "Health Dashboard",
   "health.range.24h": "24h",
@@ -722,6 +739,15 @@ const en: Record<TranslationKey, string> = {
   "sync.error.weak_pin": "PIN must be at least 6 characters and include both letters and numbers.",
   "sync.error.network": "Network unavailable. Logs are safely saved locally and will sync automatically when online.",
   "sync.error.unauthorized": "Cloud sync authorization failed. Please check Supabase configuration.",
+  "sync.error.rate_limited": "Too many PIN attempts. Please wait a moment and try again.",
+  "sync.error.payload_too_large": "Sync batch is too large. Please export a backup or shorten long notes.",
+  "storage.quotaExceeded": "Browser local storage is full. Please export a JSON backup in the Family tab.",
+  "storage.writeError": "Unable to write to local storage. Check private browsing settings or export a backup.",
+  "baby.defaultName": "Baby",
+  "role.nannyDefaultName": "Nurse Li",
+  "family.handoverHeader": "[{name} Handover · {code}]",
+  "a11y.toggleLanguage": "Switch language",
+  "a11y.syncStatus": "Cloud sync status",
 
   // Demo Mode Banner
   "demo.bannerText": "Demo mode · sample data",

@@ -56,7 +56,13 @@ export interface ActivityEditEntry {
 
 export type SyncStatus = "local" | "syncing" | "synced" | "offline" | "error";
 
-export type SyncErrorCode = "invalid_pin" | "network" | "unauthorized" | null;
+export type SyncErrorCode =
+  | "invalid_pin"
+  | "network"
+  | "unauthorized"
+  | "rate_limited"
+  | "payload_too_large"
+  | null;
 
 export interface ActivityEvent {
   id: string;

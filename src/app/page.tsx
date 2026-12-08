@@ -26,7 +26,7 @@ import { OnboardingGate } from "@/components/OnboardingGate";
 import { TimelineTab } from "@/components/TimelineTab";
 import { getActiveActivities } from "@/core/activity";
 import { buildActivityEditSummary } from "@/core/audit";
-import { t } from "@/core/i18n";
+import { t, type TranslationKey } from "@/core/i18n";
 import {
   computeHealthSummary,
   createDefaultHealthRange,
@@ -35,6 +35,7 @@ import {
   predictNextNap,
 } from "@/core/predictions";
 import {
+  capEditHistory,
   isDemoCode,
   loadLastFamilySession,
   loadLocale,
@@ -50,10 +51,16 @@ import {
   saveNightModePref,
   saveSession,
   STORAGE_KEYS,
+  subscribeStorageError,
   upsertSavedFamily,
 } from "@/core/storage";
 import { cloudStorage, isSupabaseConfigured } from "@/core/supabaseSync";
-import { toLocalDateString } from "@/core/time";
+import {
+  formatDurationMinutes,
+  generateActivityId,
+  getSyncedNowIso,
+  toLocalDateString,
+} from "@/core/time";
 import type {
   ActivityEvent,
   ActiveTimer,
@@ -117,7 +124,7 @@ export default function HomePage() {
     setSavedFamilies(
       upsertSavedFamily({
         familyCode: targetSession.familyCode,
-        babyName: babyName?.trim() || "宝宝",
+        babyName: babyName?.trim() || t(locale, "baby.defaultName"),
         caregiverRole: targetSession.caregiverRole,
         caregiverName: targetSession.caregiverName,
         familyPin: targetSession.familyPin,
@@ -218,6 +225,20 @@ export default function HomePage() {
       unsubWorkspace?.();
     };
   }, [hydrated, session?.familyCode, session?.familyPin]);
+
+  // Warn user via toast instead of crashing when browser localStorage is full or unavailable
+  useEffect(() => {
+    return subscribeStorageError((kind) => {
+      showToast(
+        t(
+          locale,
+          kind === "quota_exceeded"
+            ? "storage.quotaExceeded"
+            : "storage.writeError"
+        )
+      );
+    });
+  }, [locale]);
 
   const now = useMemo(() => new Date(), [tick, workspace]);
   const nightMode = useMemo(
@@ -350,7 +371,7 @@ export default function HomePage() {
   const handleAddActivity = (event: ActivityEvent) => {
     const stamped: ActivityEvent = {
       ...event,
-      updatedAt: event.updatedAt ?? new Date().toISOString(),
+      updatedAt: event.updatedAt ?? getSyncedNowIso(),
     };
     updateWorkspace((prev) => ({
       ...prev,
@@ -362,7 +383,7 @@ export default function HomePage() {
 
   const handleUpdateActivity = (updated: ActivityEvent) => {
     if (!session) return;
-    const nowIso = new Date().toISOString();
+    const nowIso = getSyncedNowIso();
     updateWorkspace((prev) => ({
       ...prev,
       activities: prev.activities
@@ -379,7 +400,7 @@ export default function HomePage() {
             ...updated,
             updatedAt: nowIso,
             deletedAt: undefined,
-            editHistory: [entry, ...(a.editHistory ?? [])],
+            editHistory: capEditHistory([entry, ...(a.editHistory ?? [])]),
           };
         })
         .sort(
@@ -394,7 +415,7 @@ export default function HomePage() {
       (a) => a.id === id && !a.deletedAt
     );
     if (!target) return;
-    const deletedIso = new Date().toISOString();
+    const deletedIso = getSyncedNowIso();
     updateWorkspace((prev) => ({
       ...prev,
       activities: prev.activities.map((a) =>
@@ -402,7 +423,7 @@ export default function HomePage() {
       ),
     }));
     showToast(t(locale, "common.deletedWithUndo"), () => {
-      const restoredIso = new Date().toISOString();
+      const restoredIso = getSyncedNowIso();
       updateWorkspace((prev) => ({
         ...prev,
         activities: prev.activities.map((a) =>
@@ -417,12 +438,74 @@ export default function HomePage() {
   };
 
   const handleSetTimer = (timer: ActiveTimer | null) => {
-    const nowIso = new Date().toISOString();
+    const nowIso = getSyncedNowIso();
     updateWorkspace((prev) => ({
       ...prev,
       activeTimer: timer,
       timerUpdatedAt: nowIso,
     }));
+  };
+
+  const handleFinishActiveTimer = () => {
+    if (!session || !workspace?.activeTimer) return;
+    const timer = workspace.activeTimer;
+    const end = new Date();
+    const startMs = new Date(timer.startedAt).getTime();
+    if (Number.isNaN(startMs) || end.getTime() < startMs) {
+      showToast(
+        t(
+          locale,
+          timer.type === "breast"
+            ? "log.invalidFeedTimeRange"
+            : "log.invalidTimeRange"
+        )
+      );
+      return;
+    }
+    const mins = Math.max(1, Math.round((end.getTime() - startMs) / 60_000));
+    if (timer.type === "breast") {
+      const side = timer.side ?? "both";
+      handleAddActivity({
+        id: generateActivityId(),
+        type: "feeding",
+        startAt: timer.startedAt,
+        endAt: end.toISOString(),
+        caregiverName: session.caregiverName,
+        caregiverRole: session.caregiverRole,
+        feeding: {
+          method: "breast",
+          side,
+          durationMin: mins,
+        },
+      });
+      handleSetTimer(null);
+      showToast(
+        `${t(locale, "log.savedToast")} · ${t(
+          locale,
+          `log.side.${side}` as TranslationKey
+        )} · ${formatDurationMinutes(mins, locale)}`
+      );
+    } else {
+      handleAddActivity({
+        id: generateActivityId(),
+        type: "sleep",
+        startAt: timer.startedAt,
+        endAt: end.toISOString(),
+        caregiverName: session.caregiverName,
+        caregiverRole: session.caregiverRole,
+        sleep: {
+          quality: "calm",
+          location: "crib",
+        },
+      });
+      handleSetTimer(null);
+      showToast(
+        `${t(locale, "log.savedToast")} · ${formatDurationMinutes(
+          mins,
+          locale
+        )}`
+      );
+    }
   };
 
   const handleUpdateBaby = (baby: BabyProfile) => {
@@ -434,7 +517,7 @@ export default function HomePage() {
     } else if (baby.feedingPreference === "breast") {
       saveFeedModePreference("breast");
     }
-    const nowIso = new Date().toISOString();
+    const nowIso = getSyncedNowIso();
     updateWorkspace((prev) => ({ ...prev, baby, babyUpdatedAt: nowIso }));
     if (session) {
       syncSavedFamilyEntry(session, baby.name);
@@ -448,7 +531,7 @@ export default function HomePage() {
   const handleToggleSupplement = (key: SupplementKey) => {
     if (!session || !workspace) return;
     const todayKey = toLocalDateString(new Date());
-    const nowIso = new Date().toISOString();
+    const nowIso = getSyncedNowIso();
     const currentItem = workspace.baby.supplementsByDate?.[todayKey]?.[key];
     const nextChecked = !currentItem?.checked;
 
@@ -485,7 +568,7 @@ export default function HomePage() {
 
   const handleSaveHandoverNote = (text: string) => {
     if (!session) return;
-    const nowIso = new Date().toISOString();
+    const nowIso = getSyncedNowIso();
     updateWorkspace((prev) => ({
       ...prev,
       handoverNote: text
@@ -733,6 +816,10 @@ export default function HomePage() {
                     ? void handleSyncNow()
                     : setActiveTab("family")
                 }
+                aria-label={`${t(locale, "a11y.syncStatus")}: ${t(
+                  locale,
+                  `sync.status.${syncStatus}`
+                )}`}
                 title={t(locale, `sync.status.${syncStatus}`)}
                 className={`px-2 py-2 rounded-xl border text-[11px] font-medium flex items-center gap-1 transition-colors ${
                   syncStatus === "error"
@@ -768,6 +855,13 @@ export default function HomePage() {
           <button
             type="button"
             onClick={cycleNightPref}
+            aria-label={
+              nightPref === "auto"
+                ? t(locale, "night.auto")
+                : nightPref === "on"
+                ? t(locale, "night.on")
+                : t(locale, "night.off")
+            }
             title={
               nightPref === "auto"
                 ? t(locale, "night.auto")
@@ -787,6 +881,8 @@ export default function HomePage() {
           <button
             type="button"
             onClick={toggleLocale}
+            aria-label={t(locale, "a11y.toggleLanguage")}
+            title={t(locale, "a11y.toggleLanguage")}
             className="px-2.5 py-2 rounded-xl border border-border bg-surface text-ink text-xs font-medium flex items-center gap-1"
           >
             <Languages className="w-3.5 h-3.5" />
@@ -862,8 +958,11 @@ export default function HomePage() {
           <TimelineTab
             locale={locale}
             activities={activeActivities}
+            activeTimer={workspace.activeTimer}
             onUpdate={handleUpdateActivity}
             onDelete={handleDeleteActivity}
+            onFinishActiveTimer={handleFinishActiveTimer}
+            onGoToActiveTimer={() => setActiveTab("now")}
             onToast={showToast}
           />
         )}

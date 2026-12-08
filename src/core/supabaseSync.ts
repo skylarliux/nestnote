@@ -6,6 +6,7 @@ import {
   mergeBabyProfiles,
   mergeWorkspacesById,
   normalizeFamilyCode,
+  safeSetItem,
   STORAGE_KEYS,
   type StorageAdapter,
   validateActiveTimer,
@@ -13,6 +14,11 @@ import {
   validateBabyProfile,
   validateHandoverNote,
 } from "./storage";
+import {
+  getSyncedNowIso,
+  getSyncedNowMs,
+  updateServerClockOffset,
+} from "./time";
 import type {
   ActivityEvent,
   CaregiverSession,
@@ -73,7 +79,7 @@ function writeOutbox(code: string, outbox: OutboxState): void {
     window.localStorage.removeItem(STORAGE_KEYS.outboxPrefix + code);
     return;
   }
-  window.localStorage.setItem(
+  safeSetItem(
     STORAGE_KEYS.outboxPrefix + code,
     JSON.stringify({
       activityIds: dedupedIds,
@@ -101,7 +107,7 @@ function readCursor(code: string): string | null {
 
 function writeCursor(code: string, iso: string): void {
   if (typeof window === "undefined") return;
-  window.localStorage.setItem(STORAGE_KEYS.syncCursorPrefix + code, iso);
+  safeSetItem(STORAGE_KEYS.syncCursorPrefix + code, iso);
 }
 
 /**
@@ -234,9 +240,15 @@ interface RpcPushResult {
 const BACKOFF_DELAYS_MS = [2000, 5000, 15000, 30000];
 const PUSH_BATCH_SIZE = 100;
 
+export interface SupabaseSyncAdapterOptions {
+  client?: SupabaseClient;
+  configured?: boolean;
+}
+
 export class SupabaseSyncAdapter implements StorageAdapter {
   private readonly local = new LocalStorageAdapter();
   private client: SupabaseClient | null = null;
+  private readonly configuredOverride?: boolean;
   private channel: RealtimeChannel | null = null;
   private readonly clientId = `nn_${Math.random().toString(36).slice(2, 10)}`;
 
@@ -259,8 +271,35 @@ export class SupabaseSyncAdapter implements StorageAdapter {
   private syncInFlight: Promise<SyncStatus> | null = null;
   private windowBound = false;
 
-  constructor() {
+  constructor(options?: SupabaseSyncAdapterOptions) {
+    if (options?.client) {
+      this.client = options.client;
+    }
+    this.configuredOverride = options?.configured;
     this.status = this.computeDefaultStatus();
+  }
+
+  private isCloudConfigured(): boolean {
+    if (typeof this.configuredOverride === "boolean") {
+      return this.configuredOverride;
+    }
+    return isSupabaseConfigured();
+  }
+
+  private classifyRpcError(error?: string): SyncErrorCode {
+    if (error === "invalid_pin") return "invalid_pin";
+    if (error === "rate_limited") return "rate_limited";
+    if (error === "payload_too_large") return "payload_too_large";
+    return "unauthorized";
+  }
+
+  private isNonRetryableError(err: SyncErrorCode): boolean {
+    return (
+      err === "invalid_pin" ||
+      err === "rate_limited" ||
+      err === "payload_too_large" ||
+      err === "unauthorized"
+    );
   }
 
   private computeDefaultStatus(): SyncStatus {
@@ -271,7 +310,7 @@ export class SupabaseSyncAdapter implements StorageAdapter {
   }
 
   private getClient(): SupabaseClient | null {
-    if (!isSupabaseConfigured()) return null;
+    if (!this.isCloudConfigured()) return null;
     if (!this.client) {
       this.client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
         auth: {
@@ -297,7 +336,7 @@ export class SupabaseSyncAdapter implements StorageAdapter {
       if (this.activeSession && this.activeCode && !isDemoCode(this.activeCode)) {
         if (this.connected) {
           void this.syncNow(this.activeCode);
-        } else if (this.lastError !== "invalid_pin") {
+        } else if (!this.isNonRetryableError(this.lastError)) {
           void this.connectFamilyCloud(this.activeSession);
         }
       } else {
@@ -359,7 +398,7 @@ export class SupabaseSyncAdapter implements StorageAdapter {
 
   private scheduleRetry(): void {
     if (!this.activeCode || !this.activeSession) return;
-    if (this.lastError === "invalid_pin") return;
+    if (this.isNonRetryableError(this.lastError)) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       this.setStatus("offline");
       return;
@@ -416,7 +455,7 @@ export class SupabaseSyncAdapter implements StorageAdapter {
 
   getPendingCount(familyCode: string): number {
     const code = normalizeFamilyCode(familyCode);
-    if (!isSupabaseConfigured() || isDemoCode(code)) return 0;
+    if (!this.isCloudConfigured() || isDemoCode(code)) return 0;
     return countOutboxItems(readOutbox(code));
   }
 
@@ -461,7 +500,7 @@ export class SupabaseSyncAdapter implements StorageAdapter {
     let prev: FamilyWorkspace | null = null;
     if (
       typeof window !== "undefined" &&
-      isSupabaseConfigured() &&
+      this.isCloudConfigured() &&
       !isDemoCode(code)
     ) {
       const rawPrev = window.localStorage.getItem(
@@ -479,7 +518,7 @@ export class SupabaseSyncAdapter implements StorageAdapter {
     // 0ms optimistic local write (never awaited, never blocked by network)
     this.local.saveWorkspace(ws);
 
-    if (!isSupabaseConfigured() || isDemoCode(code)) {
+    if (!this.isCloudConfigured() || isDemoCode(code)) {
       return;
     }
 
@@ -556,7 +595,7 @@ export class SupabaseSyncAdapter implements StorageAdapter {
     const code = normalizeFamilyCode(session.familyCode);
 
     // Strictly isolate demo spaces & gracefully degrade when env vars are missing
-    if (!isSupabaseConfigured() || isDemoCode(code)) {
+    if (!this.isCloudConfigured() || isDemoCode(code)) {
       this.disconnectFamilyCloud();
       return { ok: true };
     }
@@ -591,6 +630,7 @@ export class SupabaseSyncAdapter implements StorageAdapter {
 
     try {
       const localWs = this.local.loadWorkspace(code);
+      const reqStart = Date.now();
       const { data, error } = await client.rpc("nestnote_connect_family", {
         p_family_code: code,
         p_pin_hash: this.pinHash,
@@ -601,37 +641,73 @@ export class SupabaseSyncAdapter implements StorageAdapter {
       if (error) {
         const errCode = this.classifySupabaseError(error);
         this.setStatus("error", errCode);
-        if (errCode !== "unauthorized") this.scheduleRetry();
+        if (!this.isNonRetryableError(errCode)) this.scheduleRetry();
         return { ok: false, error: errCode };
       }
 
       const result = data as RpcConnectResult | null;
       if (!result || !result.ok) {
-        const errCode: SyncErrorCode =
-          result?.error === "invalid_pin" ? "invalid_pin" : "unauthorized";
+        const errCode = this.classifyRpcError(result?.error);
         this.setStatus("error", errCode);
         return { ok: false, error: errCode };
       }
 
+      updateServerClockOffset(result.server_time, reqStart);
       this.connected = true;
       this.retryAttempt = 0;
 
       // On first cloud connection for this family, enqueue existing local data without clobbering cloud with default fields
       const hasCursor = Boolean(readCursor(code));
       if (!hasCursor) {
+        const latestLocalWs = this.local.loadWorkspace(code);
+        const serverMs = result.server_time ? Date.parse(result.server_time) : Number.NaN;
+        let bumpedLocal = false;
+        const patchedLocal: FamilyWorkspace = { ...latestLocalWs };
+
+        // If server just created the family row (active_timer=null, timer_updated_at=now()),
+        // bump local timer/handover timestamps past server_time so an active local sleep/feed is never wiped.
+        if (result.created && !Number.isNaN(serverMs)) {
+          if (patchedLocal.activeTimer) {
+            const localTimerIso =
+              patchedLocal.timerUpdatedAt ?? patchedLocal.activeTimer.startedAt;
+            const localTimerMs = Date.parse(localTimerIso);
+            if (Number.isNaN(localTimerMs) || localTimerMs <= serverMs) {
+              patchedLocal.timerUpdatedAt = new Date(
+                Math.max(getSyncedNowMs(), serverMs + 1)
+              ).toISOString();
+              bumpedLocal = true;
+            }
+          }
+          if (patchedLocal.handoverNote) {
+            const localHandoverIso =
+              patchedLocal.handoverUpdatedAt ?? patchedLocal.handoverNote.updatedAt;
+            const localHandoverMs = Date.parse(localHandoverIso);
+            if (Number.isNaN(localHandoverMs) || localHandoverMs <= serverMs) {
+              patchedLocal.handoverUpdatedAt = new Date(
+                Math.max(getSyncedNowMs(), serverMs + 1)
+              ).toISOString();
+              bumpedLocal = true;
+            }
+          }
+          if (bumpedLocal) {
+            this.local.saveWorkspace(patchedLocal);
+            this.notifyWorkspace(code, patchedLocal);
+          }
+        }
+
         const outbox = readOutbox(code);
-        for (const act of localWs.activities) {
+        for (const act of patchedLocal.activities) {
           outbox.activityIds.push(act.id);
         }
-        if (Boolean(localWs.babyUpdatedAt) || Boolean(result.created)) {
+        if (Boolean(patchedLocal.babyUpdatedAt) || Boolean(result.created)) {
           outbox.babyDirty = true;
         }
-        if (Boolean(localWs.timerUpdatedAt) || Boolean(localWs.activeTimer)) {
+        if (Boolean(patchedLocal.timerUpdatedAt) || Boolean(patchedLocal.activeTimer)) {
           outbox.timerDirty = true;
         }
         if (
-          Boolean(localWs.handoverUpdatedAt) ||
-          Boolean(localWs.handoverNote)
+          Boolean(patchedLocal.handoverUpdatedAt) ||
+          Boolean(patchedLocal.handoverNote)
         ) {
           outbox.handoverDirty = true;
         }
@@ -658,7 +734,7 @@ export class SupabaseSyncAdapter implements StorageAdapter {
     const oldPin = session.familyPin?.trim() ?? "";
     const trimmedNewPin = newPin.trim();
 
-    if (!isSupabaseConfigured() || isDemoCode(code)) {
+    if (!this.isCloudConfigured() || isDemoCode(code)) {
       return { ok: false, error: "unauthorized" };
     }
     if (!oldPin || !trimmedNewPin) {
@@ -680,6 +756,7 @@ export class SupabaseSyncAdapter implements StorageAdapter {
       const oldPinHash = await hashFamilyPin(code, oldPin);
       const newPinHash = await hashFamilyPin(code, trimmedNewPin);
 
+      const reqStart = Date.now();
       const { data, error } = await client.rpc("nestnote_change_pin", {
         p_family_code: code,
         p_old_pin_hash: oldPinHash,
@@ -694,11 +771,12 @@ export class SupabaseSyncAdapter implements StorageAdapter {
 
       const result = data as RpcPushResult | null;
       if (!result || !result.ok) {
-        const errCode: SyncErrorCode =
-          result?.error === "invalid_pin" ? "invalid_pin" : "unauthorized";
+        const errCode = this.classifyRpcError(result?.error);
         this.setStatus("error", errCode);
         return { ok: false, error: errCode };
       }
+
+      updateServerClockOffset(result.server_time, reqStart);
 
       this.activeSession = {
         ...session,
@@ -763,11 +841,15 @@ export class SupabaseSyncAdapter implements StorageAdapter {
 
   async syncNow(familyCode: string): Promise<SyncStatus> {
     const code = normalizeFamilyCode(familyCode);
-    if (!isSupabaseConfigured() || isDemoCode(code)) {
+    if (!this.isCloudConfigured() || isDemoCode(code)) {
       return this.computeDefaultStatus();
     }
     if (!this.connected || this.activeCode !== code || !this.pinHash) {
-      if (this.activeSession && this.activeCode === code && this.lastError !== "invalid_pin") {
+      if (
+        this.activeSession &&
+        this.activeCode === code &&
+        !this.isNonRetryableError(this.lastError)
+      ) {
         await this.connectFamilyCloud(this.activeSession);
       }
       return this.getSyncStatus();
@@ -807,6 +889,9 @@ export class SupabaseSyncAdapter implements StorageAdapter {
         );
 
         const familyMeta: Record<string, unknown> = {};
+        let pushedBabyUpdatedAt: string | undefined;
+        let pushedTimerUpdatedAt: string | undefined;
+        let pushedHandoverUpdatedAt: string | undefined;
         if (outbox.babyDirty) {
           const babyTs = localWs.babyUpdatedAt;
           if (babyTs) {
@@ -814,33 +899,33 @@ export class SupabaseSyncAdapter implements StorageAdapter {
             let babyUpdatedAtToPush = babyTs;
 
             // Pre-pull latest remote baby metadata so concurrent supplement toggles or profile edits merge losslessly
+            const prePullStart = Date.now();
             const { data: prePullData, error: prePullErr } = await client.rpc(
               "nestnote_pull_changes",
               {
                 p_family_code: code,
                 p_pin_hash: pinHash,
-                p_since: new Date().toISOString(),
+                p_since: new Date(getSyncedNowMs() + 60_000).toISOString(),
               }
             );
 
             if (prePullErr) {
               const errCode = this.classifySupabaseError(prePullErr);
               this.setStatus("error", errCode);
-              if (errCode !== "unauthorized") this.scheduleRetry();
+              if (!this.isNonRetryableError(errCode)) this.scheduleRetry();
               return "error";
             }
 
             const prePullRes = prePullData as RpcPullResult | null;
             if (!prePullRes || !prePullRes.ok) {
-              const errCode: SyncErrorCode =
-                prePullRes?.error === "invalid_pin"
-                  ? "invalid_pin"
-                  : "unauthorized";
+              const errCode = this.classifyRpcError(prePullRes?.error);
               this.connected = false;
               this.teardownChannel();
               this.setStatus("error", errCode);
               return "error";
             }
+
+            updateServerClockOffset(prePullRes.server_time, prePullStart);
 
             const remoteBaby = validateBabyProfile(prePullRes.family?.baby);
             const remoteBabyUpdatedAt =
@@ -862,7 +947,7 @@ export class SupabaseSyncAdapter implements StorageAdapter {
                 ? Date.parse(remoteBabyUpdatedAt)
                 : Number.NaN;
               const pushMs = Math.max(
-                Date.now(),
+                getSyncedNowMs(),
                 Number.isNaN(localMs) ? 0 : localMs,
                 Number.isNaN(remoteMs) ? 0 : remoteMs + 1
               );
@@ -884,6 +969,7 @@ export class SupabaseSyncAdapter implements StorageAdapter {
 
             familyMeta.baby = babyToPush;
             familyMeta.babyUpdatedAt = babyUpdatedAtToPush;
+            pushedBabyUpdatedAt = babyUpdatedAtToPush;
           }
         }
         if (outbox.timerDirty) {
@@ -891,6 +977,7 @@ export class SupabaseSyncAdapter implements StorageAdapter {
           if (timerTs) {
             familyMeta.activeTimer = localWs.activeTimer ?? null;
             familyMeta.timerUpdatedAt = timerTs;
+            pushedTimerUpdatedAt = timerTs;
           }
         }
         if (outbox.handoverDirty) {
@@ -899,6 +986,7 @@ export class SupabaseSyncAdapter implements StorageAdapter {
           if (handoverTs) {
             familyMeta.handoverNote = localWs.handoverNote ?? null;
             familyMeta.handoverUpdatedAt = handoverTs;
+            pushedHandoverUpdatedAt = handoverTs;
           }
         }
 
@@ -922,6 +1010,7 @@ export class SupabaseSyncAdapter implements StorageAdapter {
           for (let batchIdx = 0; batchIdx < batches.length; batchIdx++) {
             const batchActivities = batches[batchIdx];
             const isFirstBatch = batchIdx === 0;
+            const pushStart = Date.now();
             const { data: pushData, error: pushErr } = await client.rpc(
               "nestnote_push_batch",
               {
@@ -936,39 +1025,61 @@ export class SupabaseSyncAdapter implements StorageAdapter {
             if (pushErr) {
               const errCode = this.classifySupabaseError(pushErr);
               this.setStatus("error", errCode);
-              if (errCode !== "unauthorized") this.scheduleRetry();
+              if (!this.isNonRetryableError(errCode)) this.scheduleRetry();
               return "error";
             }
 
             const pushRes = pushData as RpcPushResult | null;
             if (!pushRes || !pushRes.ok) {
-              const errCode: SyncErrorCode =
-                pushRes?.error === "invalid_pin" ? "invalid_pin" : "unauthorized";
-              this.connected = false;
-              this.teardownChannel();
+              const errCode = this.classifyRpcError(pushRes?.error);
+              if (errCode !== "payload_too_large") {
+                this.connected = false;
+                this.teardownChannel();
+              }
               this.setStatus("error", errCode);
               return "error";
             }
 
+            updateServerClockOffset(pushRes.server_time, pushStart);
+
             // Persist incremental outbox cleanup per batch (preserve any new writes that happened mid-flight)
             const pushedBatchIds = new Set(batchActivities.map((a) => a.id));
             const latestOutbox = readOutbox(code);
+            const localAfterPush = isFirstBatch
+              ? this.local.loadWorkspace(code)
+              : null;
+            const currentTimerTs =
+              localAfterPush?.timerUpdatedAt ??
+              localAfterPush?.activeTimer?.startedAt;
+            const currentHandoverTs =
+              localAfterPush?.handoverUpdatedAt ??
+              localAfterPush?.handoverNote?.updatedAt;
+            const babyChangedMidFlight =
+              Boolean(outbox.babyDirty) &&
+              localAfterPush?.babyUpdatedAt !== pushedBabyUpdatedAt;
+            const timerChangedMidFlight =
+              Boolean(outbox.timerDirty) &&
+              currentTimerTs !== pushedTimerUpdatedAt;
+            const handoverChangedMidFlight =
+              Boolean(outbox.handoverDirty) &&
+              currentHandoverTs !== pushedHandoverUpdatedAt;
+
             writeOutbox(code, {
               activityIds: latestOutbox.activityIds.filter(
                 (id) => !pushedBatchIds.has(id)
               ),
-              babyDirty:
-                isFirstBatch
-                  ? latestOutbox.babyDirty && !outbox.babyDirty
-                  : latestOutbox.babyDirty,
-              timerDirty:
-                isFirstBatch
-                  ? latestOutbox.timerDirty && !outbox.timerDirty
-                  : latestOutbox.timerDirty,
-              handoverDirty:
-                isFirstBatch
-                  ? latestOutbox.handoverDirty && !outbox.handoverDirty
-                  : latestOutbox.handoverDirty,
+              babyDirty: isFirstBatch
+                ? latestOutbox.babyDirty &&
+                  (!outbox.babyDirty || babyChangedMidFlight)
+                : latestOutbox.babyDirty,
+              timerDirty: isFirstBatch
+                ? latestOutbox.timerDirty &&
+                  (!outbox.timerDirty || timerChangedMidFlight)
+                : latestOutbox.timerDirty,
+              handoverDirty: isFirstBatch
+                ? latestOutbox.handoverDirty &&
+                  (!outbox.handoverDirty || handoverChangedMidFlight)
+                : latestOutbox.handoverDirty,
             });
             pushedAnything = true;
           }
@@ -985,8 +1096,9 @@ export class SupabaseSyncAdapter implements StorageAdapter {
         }
       }
 
-      // 2. Pull incremental remote changes since cursor
+      // 2. Pull incremental remote changes since cursor (filtered by server_updated_at on server)
       const cursor = readCursor(code);
+      const pullStart = Date.now();
       const { data: pullData, error: pullErr } = await client.rpc(
         "nestnote_pull_changes",
         {
@@ -999,19 +1111,20 @@ export class SupabaseSyncAdapter implements StorageAdapter {
       if (pullErr) {
         const errCode = this.classifySupabaseError(pullErr);
         this.setStatus("error", errCode);
-        if (errCode !== "unauthorized") this.scheduleRetry();
+        if (!this.isNonRetryableError(errCode)) this.scheduleRetry();
         return "error";
       }
 
       const pullRes = pullData as RpcPullResult | null;
       if (!pullRes || !pullRes.ok) {
-        const errCode: SyncErrorCode =
-          pullRes?.error === "invalid_pin" ? "invalid_pin" : "unauthorized";
+        const errCode = this.classifyRpcError(pullRes?.error);
         this.connected = false;
         this.teardownChannel();
         this.setStatus("error", errCode);
         return "error";
       }
+
+      updateServerClockOffset(pullRes.server_time, pullStart);
 
       // 3. Validate & LWW merge remote data into local workspace
       const currentLocal = this.local.loadWorkspace(code);
@@ -1091,7 +1204,7 @@ export class SupabaseSyncAdapter implements StorageAdapter {
           event: "sync_poke",
           payload: {
             senderId: this.clientId,
-            updatedAt: new Date().toISOString(),
+            updatedAt: getSyncedNowIso(),
           },
         });
       }

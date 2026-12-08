@@ -115,6 +115,25 @@ export function NowTab({
   >(undefined);
   const [note, setNote] = useState("");
   const [showRhythmRef, setShowRhythmRef] = useState(false);
+  const [sleepActivityHint, setSleepActivityHint] = useState<
+    "diaper" | "feeding" | null
+  >(null);
+
+  useEffect(() => {
+    if (activeTimer?.type !== "sleep") {
+      setSleepActivityHint(null);
+    }
+  }, [activeTimer?.type]);
+
+  const handleAddActivityWithHint = (event: ActivityEvent) => {
+    onAddActivity(event);
+    if (
+      activeTimer?.type === "sleep" &&
+      (event.type === "diaper" || event.type === "feeding")
+    ) {
+      setSleepActivityHint(event.type);
+    }
+  };
 
   const prevFamilyCodeRef = useRef(session.familyCode);
   useEffect(() => {
@@ -143,6 +162,10 @@ export function NowTab({
   }, [feedingPreference]);
 
   const handleStartBreast = () => {
+    if (activeTimer?.type === "sleep") {
+      onToast(t(locale, "minimal.conflictSleep"));
+      return;
+    }
     const nowIso = new Date().toISOString();
     onSetTimer({
       type: "breast",
@@ -198,6 +221,10 @@ export function NowTab({
   };
 
   const handleStartSleep = () => {
+    if (activeTimer?.type === "breast") {
+      onToast(t(locale, "minimal.conflictBreast"));
+      return;
+    }
     const nowIso = new Date().toISOString();
     onSetTimer({
       type: "sleep",
@@ -245,16 +272,33 @@ export function NowTab({
     setNote("");
   };
 
+  const sleepHintText =
+    activeTimer?.type === "sleep" && sleepActivityHint
+      ? t(
+          locale,
+          sleepActivityHint === "diaper"
+            ? "sleep.loggedDiaperHint"
+            : "sleep.loggedFeedHint"
+        )
+      : undefined;
+
   return (
     <div className="space-y-3.5 pb-6">
-      {!minimalMode &&
-        ((activeTimer?.type === "sleep" && panel !== "sleep") ||
-          (activeTimer?.type === "breast" && panel !== "feeding")) && (
+      {activeTimer &&
+        (minimalMode ||
+          (activeTimer.type === "sleep" && panel !== "sleep") ||
+          (activeTimer.type === "breast" && panel !== "feeding")) && (
           <ActiveTimerBanner
             locale={locale}
             activeTimer={activeTimer}
-            onSelectPanel={() =>
-              setPanel(activeTimer.type === "breast" ? "feeding" : "sleep")
+            hint={sleepHintText}
+            onSelectPanel={
+              minimalMode
+                ? undefined
+                : () =>
+                    setPanel(
+                      activeTimer.type === "breast" ? "feeding" : "sleep"
+                    )
             }
             onFinishSave={
               activeTimer.type === "breast"
@@ -323,7 +367,7 @@ export function NowTab({
           onEndBreastSave={handleEndBreastSave}
           onStartSleep={handleStartSleep}
           onWakeUpSave={handleWakeUpSave}
-          onAddActivity={onAddActivity}
+          onAddActivity={handleAddActivityWithHint}
           onToast={onToast}
         />
       ) : (
@@ -378,7 +422,7 @@ export function NowTab({
             }
             onEndBreastSave={handleEndBreastSave}
             onDiscardBreast={handleDiscardBreast}
-            onAddActivity={onAddActivity}
+            onAddActivity={handleAddActivityWithHint}
             onToast={onToast}
           />
         )}
@@ -389,7 +433,7 @@ export function NowTab({
             session={session}
             note={note}
             onChangeNote={setNote}
-            onAddActivity={onAddActivity}
+            onAddActivity={handleAddActivityWithHint}
             onToast={onToast}
           />
         )}
@@ -418,7 +462,7 @@ export function NowTab({
       <QuickVoiceBar
         locale={locale}
         session={session}
-        onAddActivity={onAddActivity}
+        onAddActivity={handleAddActivityWithHint}
         onToast={onToast}
       />
 
