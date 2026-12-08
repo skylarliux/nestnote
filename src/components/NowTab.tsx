@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Baby, ChevronDown, ChevronUp, Clock, Droplets, Moon } from "lucide-react";
+import { Baby, ChevronDown, ChevronUp, Clock, Droplets, Moon, Sun } from "lucide-react";
 import { ActiveTimerBanner } from "@/components/now/ActiveTimerBanner";
 import { DiaperPanel } from "@/components/now/DiaperPanel";
 import { FeedingPanel } from "@/components/now/FeedingPanel";
@@ -118,12 +118,18 @@ export function NowTab({
   const [sleepActivityHint, setSleepActivityHint] = useState<
     "diaper" | "feeding" | null
   >(null);
+  const [timerPromptKind, setTimerPromptKind] = useState<
+    "sleep_diaper" | "sleep_feed" | "sleep_start_breast" | "breast_start_sleep" | null
+  >(null);
 
   useEffect(() => {
     if (activeTimer?.type !== "sleep") {
       setSleepActivityHint(null);
     }
-  }, [activeTimer?.type]);
+    if (!activeTimer) {
+      setTimerPromptKind(null);
+    }
+  }, [activeTimer?.type, activeTimer]);
 
   const handleAddActivityWithHint = (event: ActivityEvent) => {
     onAddActivity(event);
@@ -131,7 +137,18 @@ export function NowTab({
       activeTimer?.type === "sleep" &&
       (event.type === "diaper" || event.type === "feeding")
     ) {
-      setSleepActivityHint(event.type);
+      const eventMs = Date.parse(event.startAt);
+      const sleepStartMs = Date.parse(activeTimer.startedAt);
+      const duringSleep =
+        Number.isNaN(eventMs) ||
+        Number.isNaN(sleepStartMs) ||
+        eventMs >= sleepStartMs;
+      if (duringSleep) {
+        setSleepActivityHint(event.type);
+        setTimerPromptKind(
+          event.type === "diaper" ? "sleep_diaper" : "sleep_feed"
+        );
+      }
     }
   };
 
@@ -163,7 +180,7 @@ export function NowTab({
 
   const handleStartBreast = () => {
     if (activeTimer?.type === "sleep") {
-      onToast(t(locale, "minimal.conflictSleep"));
+      setTimerPromptKind("sleep_start_breast");
       return;
     }
     const nowIso = new Date().toISOString();
@@ -180,7 +197,7 @@ export function NowTab({
     );
   };
 
-  const handleEndBreastSave = () => {
+  const handleEndBreastSave = (nextTimer: ActiveTimer | null = null) => {
     if (!activeTimer || activeTimer.type !== "breast") return;
     const end = new Date();
     const startMs = new Date(activeTimer.startedAt).getTime();
@@ -205,14 +222,20 @@ export function NowTab({
       },
       note: note.trim() || undefined,
     });
-    onSetTimer(null);
+    onSetTimer(nextTimer);
     setNote("");
-    onToast(
-      `${t(locale, "log.savedToast")} · ${sideLabel} · ${formatDurationMinutes(
-        mins,
-        locale
-      )}`
-    );
+    if (nextTimer?.type === "sleep") {
+      onToast(
+        `${t(locale, "log.savedToast")} · ${t(locale, "pred.basisSleeping")}`
+      );
+    } else {
+      onToast(
+        `${t(locale, "log.savedToast")} · ${sideLabel} · ${formatDurationMinutes(
+          mins,
+          locale
+        )}`
+      );
+    }
   };
 
   const handleDiscardBreast = () => {
@@ -222,7 +245,7 @@ export function NowTab({
 
   const handleStartSleep = () => {
     if (activeTimer?.type === "breast") {
-      onToast(t(locale, "minimal.conflictBreast"));
+      setTimerPromptKind("breast_start_sleep");
       return;
     }
     const nowIso = new Date().toISOString();
@@ -235,7 +258,7 @@ export function NowTab({
     );
   };
 
-  const handleWakeUpSave = () => {
+  const handleWakeUpSave = (nextTimer: ActiveTimer | null = null) => {
     if (!activeTimer) return;
     const end = new Date();
     const startMs = new Date(activeTimer.startedAt).getTime();
@@ -258,12 +281,18 @@ export function NowTab({
       },
       note: note.trim() || undefined,
     });
-    onSetTimer(null);
+    onSetTimer(nextTimer);
     setSleepWakeReason(undefined);
     setNote("");
-    onToast(
-      `${t(locale, "log.savedToast")} · ${formatDurationMinutes(mins, locale)}`
-    );
+    if (nextTimer?.type === "breast") {
+      onToast(
+        `${t(locale, "log.savedToast")} · ${t(locale, "log.breastActive")}`
+      );
+    } else {
+      onToast(
+        `${t(locale, "log.savedToast")} · ${formatDurationMinutes(mins, locale)}`
+      );
+    }
   };
 
   const handleDiscardSleep = () => {
@@ -302,8 +331,8 @@ export function NowTab({
             }
             onFinishSave={
               activeTimer.type === "breast"
-                ? handleEndBreastSave
-                : handleWakeUpSave
+                ? () => handleEndBreastSave()
+                : () => handleWakeUpSave()
             }
           />
         )}
@@ -364,9 +393,9 @@ export function NowTab({
           onChangeBreastSide={setBreastSide}
           onChangeBottleMl={setBottleMl}
           onStartBreast={handleStartBreast}
-          onEndBreastSave={handleEndBreastSave}
+          onEndBreastSave={() => handleEndBreastSave()}
           onStartSleep={handleStartSleep}
-          onWakeUpSave={handleWakeUpSave}
+          onWakeUpSave={() => handleWakeUpSave()}
           onAddActivity={handleAddActivityWithHint}
           onToast={onToast}
         />
@@ -420,7 +449,7 @@ export function NowTab({
               activeTimer?.type === "breast" &&
               onSetTimer({ ...activeTimer, side })
             }
-            onEndBreastSave={handleEndBreastSave}
+            onEndBreastSave={() => handleEndBreastSave()}
             onDiscardBreast={handleDiscardBreast}
             onAddActivity={handleAddActivityWithHint}
             onToast={onToast}
@@ -451,7 +480,7 @@ export function NowTab({
             onChangeSleepStart={(iso) =>
               activeTimer && onSetTimer({ ...activeTimer, startedAt: iso })
             }
-            onWakeUpSave={handleWakeUpSave}
+            onWakeUpSave={() => handleWakeUpSave()}
             onDiscardSleep={handleDiscardSleep}
             onAddActivity={onAddActivity}
             onToast={onToast}
@@ -514,6 +543,122 @@ export function NowTab({
             )}
           </section>
         </>
+      )}
+
+      {timerPromptKind && activeTimer && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="timer-conflict-prompt-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[2px]"
+          onClick={() => setTimerPromptKind(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl p-5 border border-border bg-surface shadow-xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {(() => {
+              const isBreastConflict = timerPromptKind === "breast_start_sleep";
+              const titleKey: TranslationKey = isBreastConflict
+                ? "breast.startSleepModalTitle"
+                : "sleep.diaperModalTitle";
+              const descKey: TranslationKey =
+                timerPromptKind === "sleep_diaper"
+                  ? "sleep.diaperModalDesc"
+                  : timerPromptKind === "sleep_feed"
+                  ? "sleep.feedModalDesc"
+                  : timerPromptKind === "sleep_start_breast"
+                  ? "sleep.startBreastModalDesc"
+                  : "breast.startSleepModalDesc";
+              const confirmKey: TranslationKey =
+                timerPromptKind === "sleep_start_breast"
+                  ? "sleep.startBreastModalConfirm"
+                  : isBreastConflict
+                  ? "breast.startSleepModalConfirm"
+                  : "sleep.diaperModalEnd";
+              const keepKey: TranslationKey = isBreastConflict
+                ? "breast.startSleepModalKeep"
+                : "sleep.diaperModalKeep";
+
+              const handleConfirm = () => {
+                const kind = timerPromptKind;
+                setTimerPromptKind(null);
+                const nowIso = new Date().toISOString();
+                if (kind === "sleep_start_breast") {
+                  handleWakeUpSave({
+                    type: "breast",
+                    startedAt: nowIso,
+                    side: breastSide,
+                  });
+                } else if (kind === "breast_start_sleep") {
+                  handleEndBreastSave({
+                    type: "sleep",
+                    startedAt: nowIso,
+                  });
+                } else {
+                  handleWakeUpSave();
+                }
+              };
+
+              return (
+                <>
+                  <div className="flex items-start gap-3">
+                    <div
+                      className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                        isBreastConflict
+                          ? "bg-feed-soft text-feed"
+                          : "bg-sleep-soft text-sleep"
+                      }`}
+                    >
+                      {isBreastConflict ? (
+                        <Baby className="w-5 h-5" />
+                      ) : (
+                        <Moon className="w-5 h-5" />
+                      )}
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <h3
+                        id="timer-conflict-prompt-title"
+                        className="text-base font-bold text-ink"
+                      >
+                        {t(locale, titleKey)}
+                      </h3>
+                      <p className="text-xs leading-relaxed text-ink-muted">
+                        {t(locale, descKey, {
+                          time: formatClock(activeTimer.startedAt),
+                        })}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={handleConfirm}
+                      className={`w-full py-3.5 rounded-2xl text-white text-sm font-bold flex items-center justify-center gap-1.5 active:opacity-90 ${
+                        isBreastConflict ? "bg-feed" : "bg-sleep"
+                      }`}
+                    >
+                      {isBreastConflict ? (
+                        <Moon className="w-4 h-4" />
+                      ) : (
+                        <Sun className="w-4 h-4" />
+                      )}
+                      {t(locale, confirmKey)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTimerPromptKind(null)}
+                      className="w-full py-3 rounded-2xl border border-border bg-bg text-ink-muted text-xs font-semibold active:opacity-90"
+                    >
+                      {t(locale, keepKey)}
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
       )}
     </div>
   );

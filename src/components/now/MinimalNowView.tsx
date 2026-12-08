@@ -60,18 +60,10 @@ export function MinimalNowView({
   const activeBreastSide = activeTimer?.side ?? breastSide;
 
   const handleStartBreastClick = () => {
-    if (activeTimer?.type === "sleep") {
-      onToast(t(locale, "minimal.conflictSleep"));
-      return;
-    }
     onStartBreast();
   };
 
   const handleStartSleepClick = () => {
-    if (activeTimer?.type === "breast") {
-      onToast(t(locale, "minimal.conflictBreast"));
-      return;
-    }
     onStartSleep();
   };
 
