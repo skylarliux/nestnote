@@ -121,6 +121,8 @@ export function NowTab({
   const [timerPromptKind, setTimerPromptKind] = useState<
     "sleep_diaper" | "sleep_feed" | "sleep_start_breast" | "breast_start_sleep" | null
   >(null);
+  const [pendingActivities, setPendingActivities] = useState<ActivityEvent[]>([]);
+  const suppressNextToastRef = useRef(false);
 
   useEffect(() => {
     if (activeTimer?.type !== "sleep") {
@@ -128,11 +130,19 @@ export function NowTab({
     }
     if (!activeTimer) {
       setTimerPromptKind(null);
+      setPendingActivities([]);
     }
   }, [activeTimer?.type, activeTimer]);
 
+  const handleGuardedToast = (msg: string) => {
+    if (suppressNextToastRef.current) {
+      suppressNextToastRef.current = false;
+      return;
+    }
+    onToast(msg);
+  };
+
   const handleAddActivityWithHint = (event: ActivityEvent) => {
-    onAddActivity(event);
     if (
       activeTimer?.type === "sleep" &&
       (event.type === "diaper" || event.type === "feeding")
@@ -144,12 +154,16 @@ export function NowTab({
         Number.isNaN(sleepStartMs) ||
         eventMs >= sleepStartMs;
       if (duringSleep) {
-        setSleepActivityHint(event.type);
+        // Hold the activity until the user explicitly confirms in the modal
+        suppressNextToastRef.current = true;
+        setPendingActivities((prev) => [...prev, event]);
         setTimerPromptKind(
           event.type === "diaper" ? "sleep_diaper" : "sleep_feed"
         );
+        return;
       }
     }
+    onAddActivity(event);
   };
 
   const prevFamilyCodeRef = useRef(session.familyCode);
@@ -397,7 +411,7 @@ export function NowTab({
           onStartSleep={handleStartSleep}
           onWakeUpSave={() => handleWakeUpSave()}
           onAddActivity={handleAddActivityWithHint}
-          onToast={onToast}
+          onToast={handleGuardedToast}
         />
       ) : (
         <>
@@ -452,7 +466,7 @@ export function NowTab({
             onEndBreastSave={() => handleEndBreastSave()}
             onDiscardBreast={handleDiscardBreast}
             onAddActivity={handleAddActivityWithHint}
-            onToast={onToast}
+            onToast={handleGuardedToast}
           />
         )}
 
@@ -463,7 +477,7 @@ export function NowTab({
             note={note}
             onChangeNote={setNote}
             onAddActivity={handleAddActivityWithHint}
-            onToast={onToast}
+            onToast={handleGuardedToast}
           />
         )}
 
@@ -492,7 +506,7 @@ export function NowTab({
         locale={locale}
         session={session}
         onAddActivity={handleAddActivityWithHint}
-        onToast={onToast}
+        onToast={handleGuardedToast}
       />
 
       <section className="rounded-2xl border border-border bg-surface overflow-hidden">
@@ -551,7 +565,10 @@ export function NowTab({
           aria-modal="true"
           aria-labelledby="timer-conflict-prompt-title"
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[2px]"
-          onClick={() => setTimerPromptKind(null)}
+          onClick={() => {
+            setTimerPromptKind(null);
+            setPendingActivities([]);
+          }}
         >
           <div
             className="w-full max-w-sm rounded-3xl p-5 border border-border bg-surface shadow-xl space-y-4"
@@ -559,6 +576,9 @@ export function NowTab({
           >
             {(() => {
               const isBreastConflict = timerPromptKind === "breast_start_sleep";
+              const isPendingLog =
+                timerPromptKind === "sleep_diaper" ||
+                timerPromptKind === "sleep_feed";
               const titleKey: TranslationKey = isBreastConflict
                 ? "breast.startSleepModalTitle"
                 : "sleep.diaperModalTitle";
@@ -571,18 +591,27 @@ export function NowTab({
                   ? "sleep.startBreastModalDesc"
                   : "breast.startSleepModalDesc";
               const confirmKey: TranslationKey =
-                timerPromptKind === "sleep_start_breast"
+                timerPromptKind === "sleep_diaper"
+                  ? "sleep.diaperModalEndAndSave"
+                  : timerPromptKind === "sleep_feed"
+                  ? "sleep.feedModalEndAndSave"
+                  : timerPromptKind === "sleep_start_breast"
                   ? "sleep.startBreastModalConfirm"
+                  : "breast.startSleepModalConfirm";
+              const secondaryKey: TranslationKey =
+                timerPromptKind === "sleep_diaper"
+                  ? "sleep.diaperModalKeepAndSave"
+                  : timerPromptKind === "sleep_feed"
+                  ? "sleep.feedModalKeepAndSave"
                   : isBreastConflict
-                  ? "breast.startSleepModalConfirm"
-                  : "sleep.diaperModalEnd";
-              const keepKey: TranslationKey = isBreastConflict
-                ? "breast.startSleepModalKeep"
-                : "sleep.diaperModalKeep";
+                  ? "breast.startSleepModalKeep"
+                  : "sleep.diaperModalKeep";
 
               const handleConfirm = () => {
                 const kind = timerPromptKind;
+                const toSave = pendingActivities;
                 setTimerPromptKind(null);
+                setPendingActivities([]);
                 const nowIso = new Date().toISOString();
                 if (kind === "sleep_start_breast") {
                   handleWakeUpSave({
@@ -597,7 +626,27 @@ export function NowTab({
                   });
                 } else {
                   handleWakeUpSave();
+                  toSave.forEach((ev) => onAddActivity(ev));
                 }
+              };
+
+              const handleSecondary = () => {
+                const kind = timerPromptKind;
+                const toSave = pendingActivities;
+                setTimerPromptKind(null);
+                setPendingActivities([]);
+                if (kind === "sleep_diaper" || kind === "sleep_feed") {
+                  toSave.forEach((ev) => onAddActivity(ev));
+                  setSleepActivityHint(
+                    kind === "sleep_diaper" ? "diaper" : "feeding"
+                  );
+                  onToast(t(locale, "log.savedToast"));
+                }
+              };
+
+              const handleCancelDiscard = () => {
+                setTimerPromptKind(null);
+                setPendingActivities([]);
               };
 
               return (
@@ -648,11 +697,20 @@ export function NowTab({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setTimerPromptKind(null)}
-                      className="w-full py-3 rounded-2xl border border-border bg-bg text-ink-muted text-xs font-semibold active:opacity-90"
+                      onClick={handleSecondary}
+                      className="w-full py-3 rounded-2xl border border-border bg-bg text-ink text-xs font-semibold active:opacity-90"
                     >
-                      {t(locale, keepKey)}
+                      {t(locale, secondaryKey)}
                     </button>
+                    {isPendingLog && (
+                      <button
+                        type="button"
+                        onClick={handleCancelDiscard}
+                        className="w-full py-2 text-xs font-medium text-ink-muted hover:text-ink"
+                      >
+                        {t(locale, "sleep.modalCancelDiscard")}
+                      </button>
+                    )}
                   </div>
                 </>
               );
