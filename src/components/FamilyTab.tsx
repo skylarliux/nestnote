@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  Bell,
   Check,
   ChevronDown,
   ClipboardCopy,
@@ -29,11 +30,17 @@ import { ROLES } from "@/core/constants";
 import { t } from "@/core/i18n";
 import {
   dismissPwaGuide,
+  getLockNotifyPermission,
   getPwaInstallEnvironment,
+  isLockScreenNotificationSupported,
   isPwaGuideDismissed,
   isStandaloneMode,
+  loadLockNotifyPref,
+  requestLockNotifyPermission,
   resetPwaGuideDismissed,
+  saveLockNotifyPref,
   subscribeInstallPrompt,
+  syncActiveTimerNotification,
   triggerInstallPrompt,
 } from "@/core/pwa";
 import {
@@ -136,6 +143,51 @@ export function FamilyTab({
   // PWA install guide state (always re-openable via lightweight bottom entry)
   const [pwaEnv, setPwaEnv] = useState<PwaInstallEnv>("desktop-other");
   const [pwaDismissed, setPwaDismissed] = useState(true);
+  const [lockNotifySupported, setLockNotifySupported] = useState(false);
+  const [lockNotifyEnabled, setLockNotifyEnabled] = useState(false);
+  const [lockNotifyPerm, setLockNotifyPerm] = useState<
+    NotificationPermission | "unsupported"
+  >("unsupported");
+
+  useEffect(() => {
+    const supported = isLockScreenNotificationSupported();
+    setLockNotifySupported(supported);
+    if (supported) {
+      const perm = getLockNotifyPermission();
+      setLockNotifyPerm(perm);
+      setLockNotifyEnabled(loadLockNotifyPref() && perm === "granted");
+    }
+  }, []);
+
+  const handleToggleLockNotify = async () => {
+    if (!lockNotifySupported) return;
+    if (lockNotifyEnabled) {
+      saveLockNotifyPref(false);
+      setLockNotifyEnabled(false);
+      await syncActiveTimerNotification(null, locale, workspace.baby.name);
+      onToast(t(locale, "notify.lockDisabledToast"));
+      return;
+    }
+    const perm =
+      getLockNotifyPermission() === "granted"
+        ? "granted"
+        : await requestLockNotifyPermission();
+    setLockNotifyPerm(perm);
+    if (perm === "granted") {
+      saveLockNotifyPref(true);
+      setLockNotifyEnabled(true);
+      await syncActiveTimerNotification(
+        workspace.activeTimer,
+        locale,
+        workspace.baby.name
+      );
+      onToast(t(locale, "notify.lockEnabledToast"));
+    } else {
+      saveLockNotifyPref(false);
+      setLockNotifyEnabled(false);
+      onToast(t(locale, "notify.lockDeniedToast"));
+    }
+  };
   const [pwaExpandedManually, setPwaExpandedManually] = useState(false);
   const [highlightReinstallSteps, setHighlightReinstallSteps] = useState(false);
 
@@ -1168,6 +1220,46 @@ export function FamilyTab({
           </div>
         )}
       </section>
+
+      {/* 6.5 Android / Desktop PWA Lock-Screen & Notification Bar Active Timer Card */}
+      {lockNotifySupported && (
+        <section className="no-print rounded-2xl p-4 border border-border bg-surface space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+              <Bell className="w-3.5 h-3.5 text-sleep shrink-0" />
+              <span>{t(locale, "notify.lockTitle")}</span>
+            </div>
+            {lockNotifyEnabled && (
+              <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-sleep-soft text-sleep shrink-0">
+                {t(locale, "notify.lockEnabledTag")}
+              </span>
+            )}
+          </div>
+          <p className="text-xs leading-relaxed text-ink-muted">
+            {t(locale, "notify.lockDesc")}
+          </p>
+          {lockNotifyPerm === "denied" && (
+            <p className="text-[11px] leading-relaxed text-caution">
+              {t(locale, "notify.lockDeniedHint")}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleToggleLockNotify()}
+            className={`w-full py-2.5 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors ${
+              lockNotifyEnabled
+                ? "border-border bg-bg text-ink-muted"
+                : "border-sleep bg-sleep-soft text-sleep"
+            }`}
+          >
+            <Bell className="w-3.5 h-3.5" />
+            {t(
+              locale,
+              lockNotifyEnabled ? "notify.lockDisable" : "notify.lockEnable"
+            )}
+          </button>
+        </section>
+      )}
 
       {/* 7. Restrained Offline PWA Install & Reinstall Guide */}
       <div className="no-print">

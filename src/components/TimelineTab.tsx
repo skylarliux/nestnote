@@ -101,13 +101,18 @@ export function TimelineTab({
   const [visibleDays, setVisibleDays] = useState(7);
   const [editing, setEditing] = useState<ActivityEvent | null>(null);
 
-  const sorted = useMemo(
-    () =>
-      [...activities].sort(
-        (a, b) => new Date(b.startAt).getTime() - new Date(a.startAt).getTime()
-      ),
-    [activities]
-  );
+  const sorted = useMemo(() => {
+    const parseMs = (iso?: string) => {
+      if (!iso) return 0;
+      const ms = Date.parse(iso);
+      return Number.isNaN(ms) ? 0 : ms;
+    };
+    return [...activities].sort((a, b) => {
+      const diff = parseMs(b.startAt) - parseMs(a.startAt);
+      if (diff !== 0) return diff;
+      return parseMs(b.updatedAt) - parseMs(a.updatedAt);
+    });
+  }, [activities]);
 
   const { feed: lastFeed, diaper: lastDiaper, sleep: lastSleep } = useMemo(
     () => getLatestActivities(sorted),
@@ -117,7 +122,7 @@ export function TimelineTab({
   const filtered =
     filter === "all" ? sorted : sorted.filter((a) => a.type === filter);
 
-  // Group by date
+  // Group by date (explicitly descending so newest day always renders first)
   const grouped = useMemo(() => {
     const map = new Map<string, ActivityEvent[]>();
     for (const act of filtered) {
@@ -126,7 +131,9 @@ export function TimelineTab({
       arr.push(act);
       map.set(key, arr);
     }
-    return Array.from(map.entries());
+    return Array.from(map.entries()).sort(([dayA], [dayB]) =>
+      dayB.localeCompare(dayA)
+    );
   }, [filtered]);
 
   const formatTimeSpan = (act: ActivityEvent): string => {

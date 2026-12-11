@@ -423,6 +423,21 @@ const zh = {
   "switcher.addToggle": "+ 加入 / 新建家庭",
   "switcher.addSubmit": "进入并保存",
   "switcher.close": "关闭",
+
+  // Lock-screen / Notification Bar Active Timer (Android & Desktop PWA)
+  "notify.lockTitle": "通知栏 / 锁屏状态卡片（Android / 桌面端）",
+  "notify.lockDesc": "开启后，宝宝睡眠或母乳亲喂期间会在通知栏与锁屏常驻静默提醒，并支持直接点按钮一键结束保存（不响铃、不打扰宝宝）。",
+  "notify.lockEnable": "开启锁屏状态提醒",
+  "notify.lockDisable": "关闭锁屏状态提醒",
+  "notify.lockEnabledTag": "已开启",
+  "notify.lockDeniedHint": "浏览器通知权限已被系统禁用，请在系统设置 → 应用/浏览器通知中允许后再开启。",
+  "notify.lockEnabledToast": "已开启通知栏 / 锁屏状态提醒",
+  "notify.lockDisabledToast": "已关闭通知栏 / 锁屏状态提醒",
+  "notify.lockDeniedToast": "未获得通知权限，请在浏览器设置中开启通知",
+  "notify.sleepTitle": "{baby} 正在睡眠中",
+  "notify.sleepBody": "入睡于 {time} · 点下方按钮直接结束保存",
+  "notify.breastTitle": "{baby} 正在母乳亲喂{side}",
+  "notify.breastBody": "开始于 {time} · 点下方按钮直接结束保存",
 } as const;
 
 export type TranslationKey = keyof typeof zh;
@@ -835,6 +850,21 @@ const en: Record<TranslationKey, string> = {
   "switcher.addToggle": "+ Join / Create Family",
   "switcher.addSubmit": "Enter & Save",
   "switcher.close": "Close",
+
+  // Lock-screen / Notification Bar Active Timer (Android & Desktop PWA)
+  "notify.lockTitle": "Lock-Screen & Notification Card (Android / Desktop)",
+  "notify.lockDesc": "Shows a silent ongoing notification during sleep or breastfeeding with a one-tap End & Save button directly from your notification shade or lock screen.",
+  "notify.lockEnable": "Enable Lock-Screen Card",
+  "notify.lockDisable": "Disable Lock-Screen Card",
+  "notify.lockEnabledTag": "Enabled",
+  "notify.lockDeniedHint": "Browser notifications are blocked. Please allow notifications for this site in your browser or system settings.",
+  "notify.lockEnabledToast": "Lock-screen status card enabled",
+  "notify.lockDisabledToast": "Lock-screen status card disabled",
+  "notify.lockDeniedToast": "Notification permission denied — enable it in browser settings",
+  "notify.sleepTitle": "{baby} is sleeping",
+  "notify.sleepBody": "Asleep since {time} · Tap button to wake & save",
+  "notify.breastTitle": "{baby} is breastfeeding{side}",
+  "notify.breastBody": "Started at {time} · Tap button to end & save",
 };
 
 const dictionaries: Record<Locale, Record<TranslationKey, string>> = { zh, en };

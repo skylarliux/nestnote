@@ -1,4 +1,4 @@
-const CACHE_NAME = "nestnote-shell-v5";
+const CACHE_NAME = "nestnote-shell-v6";
 const APP_SHELL_URLS = [
   "/",
   "/manifest.json",
@@ -153,4 +153,40 @@ self.addEventListener("fetch", (event) => {
       })
     );
   }
+});
+
+// Handle Android / Desktop PWA lock-screen & notification-bar active timer clicks
+self.addEventListener("notificationclick", (event) => {
+  const action = event.action;
+  const data = event.notification && event.notification.data ? event.notification.data : {};
+  event.notification.close();
+
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((clientList) => {
+        const targetClient =
+          clientList.find((c) => c.visibilityState === "visible") || clientList[0];
+
+        if (targetClient) {
+          if (action === "finish_timer") {
+            targetClient.postMessage({
+              type: "NESTNOTE_FINISH_ACTIVE_TIMER",
+              startedAt: data.startedAt || null,
+            });
+          }
+          if (typeof targetClient.focus === "function") {
+            return targetClient.focus();
+          }
+          return undefined;
+        }
+
+        const openUrl = action === "finish_timer" ? "/?finishTimer=1" : "/";
+        if (typeof self.clients.openWindow === "function") {
+          return self.clients.openWindow(openUrl);
+        }
+        return undefined;
+      })
+      .catch(() => {})
+  );
 });

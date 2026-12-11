@@ -34,6 +34,7 @@ import {
   predictNextFeeding,
   predictNextNap,
 } from "@/core/predictions";
+import { syncActiveTimerNotification } from "@/core/pwa";
 import {
   capEditHistory,
   isDemoCode,
@@ -111,6 +112,8 @@ export default function HomePage() {
   const [savedFamilies, setSavedFamilies] = useState<SavedFamilyEntry[]>([]);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const sessionRef = useRef<CaregiverSession | null>(null);
+  const finishActiveTimerRef = useRef<() => void>(() => {});
+  const pendingUrlFinishTimerRef = useRef(false);
 
   useEffect(() => {
     sessionRef.current = session;
@@ -143,6 +146,15 @@ export default function HomePage() {
     const codeParam = params.get("code");
     if (codeParam) {
       setUrlCode(normalizeFamilyCode(codeParam));
+    }
+    if (params.get("finishTimer") === "1") {
+      pendingUrlFinishTimerRef.current = true;
+      params.delete("finishTimer");
+      const nextSearch = params.toString();
+      const cleanUrl = `${window.location.pathname}${
+        nextSearch ? `?${nextSearch}` : ""
+      }${window.location.hash}`;
+      window.history.replaceState({}, "", cleanUrl);
     }
 
     const savedSession = loadSession();
@@ -263,6 +275,59 @@ export default function HomePage() {
     const id = setInterval(() => setTick((v) => v + 1), 30_000);
     return () => clearInterval(id);
   }, []);
+
+  // Reset scroll position to top when switching tabs so Timeline always opens at the most recent records
+  useEffect(() => {
+    if (!hydrated) return;
+    window.scrollTo(0, 0);
+  }, [activeTab, hydrated]);
+
+  // Sync Android / Desktop PWA lock-screen & notification-bar card with activeTimer
+  useEffect(() => {
+    if (!hydrated) return;
+    void syncActiveTimerNotification(
+      workspace?.activeTimer ?? null,
+      locale,
+      workspace?.baby.name
+    );
+  }, [
+    hydrated,
+    workspace?.activeTimer?.type,
+    workspace?.activeTimer?.startedAt,
+    workspace?.activeTimer?.side,
+    workspace?.baby.name,
+    locale,
+  ]);
+
+  // Receive "End & Save" action button clicks from Service Worker lock-screen notification
+  useEffect(() => {
+    if (
+      !hydrated ||
+      typeof navigator === "undefined" ||
+      !("serviceWorker" in navigator)
+    ) {
+      return;
+    }
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === "NESTNOTE_FINISH_ACTIVE_TIMER") {
+        finishActiveTimerRef.current();
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", onSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener("message", onSwMessage);
+    };
+  }, [hydrated]);
+
+  // Handle cold-launch from SW notification action button (/?finishTimer=1)
+  useEffect(() => {
+    if (!hydrated || !session || !workspace) return;
+    if (!pendingUrlFinishTimerRef.current) return;
+    pendingUrlFinishTimerRef.current = false;
+    if (workspace.activeTimer) {
+      finishActiveTimerRef.current();
+    }
+  }, [hydrated, session, workspace]);
 
   // Multi-tab localStorage sync guard to prevent stale tab overwrites
   useEffect(() => {
@@ -507,6 +572,8 @@ export default function HomePage() {
       );
     }
   };
+
+  finishActiveTimerRef.current = handleFinishActiveTimer;
 
   const handleUpdateBaby = (baby: BabyProfile) => {
     if (
